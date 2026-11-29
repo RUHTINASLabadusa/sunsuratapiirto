@@ -1,6 +1,15 @@
 import { Mode, ToolId, isToolInMode } from './tools';
 import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
+import { emptyProject, type ProjectData } from '../model/project';
+
+export type Selection =
+  | { kind: 'control'; id: string }
+  | { kind: 'leg'; courseId: string; key: string }
+  | { kind: 'bend'; courseId: string; key: string; index: number }
+  | null;
+
+const HISTORY_LIMIT = 200;
 
 export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 8;
@@ -27,6 +36,14 @@ export interface AppState {
   fitRequest: number;
   /** Pisteparikohdistuksen näkymä auki. */
   georefOpen: boolean;
+  /** Radat ja rastit. */
+  project: ProjectData;
+  /** Kumoamishistoria (vanhin ensin) ja uudelleen tehtävät. */
+  past: ProjectData[];
+  future: ProjectData[];
+  /** Vedon alussa otettu tilanne, joka viedään historiaan vedon päättyessä. */
+  gestureStart: ProjectData | null;
+  selection: Selection;
 }
 
 export const initialState: AppState = {
@@ -44,6 +61,11 @@ export const initialState: AppState = {
   importDialog: null,
   fitRequest: 0,
   georefOpen: false,
+  project: emptyProject,
+  past: [],
+  future: [],
+  gestureStart: null,
+  selection: null,
 };
 
 export type Action =
@@ -66,7 +88,14 @@ export type Action =
   | { type: 'fit' }
   | { type: 'openGeoref' }
   | { type: 'closeGeoref' }
-  | { type: 'setGeoref'; georef: Georef };
+  | { type: 'setGeoref'; georef: Georef }
+  /** Muutos ratoihin. history=false vedon aikana, jolloin historiaan menee vain vedon alku. */
+  | { type: 'edit'; project: ProjectData; selection?: Selection; history?: boolean }
+  | { type: 'beginGesture' }
+  | { type: 'endGesture' }
+  | { type: 'select'; selection: Selection }
+  | { type: 'undo' }
+  | { type: 'redo' };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -116,6 +145,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'toggleShortcuts':
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
+      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null };
       return { ...state, shortcutsOpen: false, importDialog: null };
     case 'openImport':
       return { ...state, shortcutsOpen: false, importDialog: { files: action.files ?? [] } };
@@ -128,6 +158,11 @@ export function reducer(state: AppState, action: Action): AppState {
         saved: false,
         rotation: 0,
         fitRequest: state.fitRequest + 1,
+        // Uusi kartta: radat aloitetaan alusta, mittakaava kalibrointitiedostosta jos saatavilla.
+        project: { ...emptyProject, mapScale: action.map.mapScale ?? emptyProject.mapScale },
+        past: [],
+        future: [],
+        selection: null,
       };
     case 'openGeoref':
       return state.map ? { ...state, georefOpen: true, shortcutsOpen: false, importDialog: null } : state;
@@ -137,6 +172,42 @@ export function reducer(state: AppState, action: Action): AppState {
       return state.map
         ? { ...state, map: { ...state.map, georef: action.georef }, georefOpen: false, saved: false }
         : state;
+    case 'edit': {
+      const pushHistory = action.history !== false && !state.gestureStart;
+      return {
+        ...state,
+        project: action.project,
+        past: pushHistory ? [...state.past, state.project].slice(-HISTORY_LIMIT) : state.past,
+        future: action.history === false ? state.future : [],
+        selection: action.selection !== undefined ? action.selection : state.selection,
+        saved: false,
+      };
+    }
+    case 'beginGesture':
+      return { ...state, gestureStart: state.project };
+    case 'endGesture': {
+      const start = state.gestureStart;
+      if (!start) return state;
+      const changed = start !== state.project;
+      return {
+        ...state,
+        gestureStart: null,
+        past: changed ? [...state.past, start].slice(-HISTORY_LIMIT) : state.past,
+        future: changed ? [] : state.future,
+      };
+    }
+    case 'select':
+      return { ...state, selection: action.selection };
+    case 'undo': {
+      const prev = state.past[state.past.length - 1];
+      if (!prev) return state;
+      return { ...state, project: prev, past: state.past.slice(0, -1), future: [state.project, ...state.future], selection: null };
+    }
+    case 'redo': {
+      const next = state.future[0];
+      if (!next) return state;
+      return { ...state, project: next, past: [...state.past, state.project], future: state.future.slice(1), selection: null };
+    }
     case 'fit':
       return state.map ? { ...state, fitRequest: state.fitRequest + 1 } : { ...state, zoom: 1 };
   }

@@ -8,6 +8,8 @@ export interface JsonCalibration {
   /** Kuvan koko, jos json kertoo sen. */
   width?: number;
   height?: number;
+  /** Kartan mittakaava, jos json kertoo sen (Livelox: mapScale). */
+  mapScale?: number;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -35,11 +37,12 @@ export function parseCalibrationJson(text: string, imageWidth: number, imageHeig
   const width = num(data.width) ?? undefined;
   const height = num(data.height) ?? undefined;
   const declared = parseCrs(data.crs);
+  const mapScale = num(data.mapScale) ?? undefined;
 
   const af = data.affine as Record<string, unknown> | undefined;
   if (af && ['a', 'b', 'c', 'd', 'e', 'f'].every((k) => num(af[k]) !== null)) {
     const affine = af as unknown as Affine;
-    return { affine, crs: declared ?? guessCrs([affine.c, affine.f]), kind: 'affiinimuunnos', width, height };
+    return { affine, crs: declared ?? guessCrs([affine.c, affine.f]), kind: 'affiinimuunnos', width, height, mapScale };
   }
 
   if (Array.isArray(data.points) && data.points.length >= 3) {
@@ -51,7 +54,7 @@ export function parseCalibrationJson(text: string, imageWidth: number, imageHeig
       })
       .filter((p): p is { pixel: Point; world: Point } => p !== null);
     const affine = fitAffine(pairs);
-    if (affine) return { affine, crs: declared ?? 'EPSG:4326', kind: `${pairs.length} kohdistuspistettä`, width, height };
+    if (affine) return { affine, crs: declared ?? 'EPSG:4326', kind: `${pairs.length} kohdistuspistettä`, width, height, mapScale };
   }
 
   if (Array.isArray(data.corners) && data.corners.length === 4) {
@@ -61,7 +64,7 @@ export function parseCalibrationJson(text: string, imageWidth: number, imageHeig
       const h = height ?? imageHeight;
       const pixels: Point[] = [[0, h], [w, h], [w, 0], [0, 0]];
       const affine = fitAffine(pixels.map((pixel, i) => ({ pixel, world: corners[i]! })));
-      if (affine) return { affine, crs: 'EPSG:4326', kind: 'kartan kulmapisteet', width, height };
+      if (affine) return { affine, crs: 'EPSG:4326', kind: 'kartan kulmapisteet', width, height, mapScale };
     }
   }
   return null;

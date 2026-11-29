@@ -1,0 +1,199 @@
+import VectorLayer from 'ol/layer/Vector';
+import VectorSource from 'ol/source/Vector';
+import Feature from 'ol/Feature';
+import CircleGeom from 'ol/geom/Circle';
+import LineString from 'ol/geom/LineString';
+import Polygon from 'ol/geom/Polygon';
+import PointGeom from 'ol/geom/Point';
+import { Fill, RegularShape, Stroke, Style, Text } from 'ol/style';
+import type { FeatureLike } from 'ol/Feature';
+import type { Point } from '../geo/affine';
+import { pixelToOl } from '../geo/pixel';
+import { courseGeometry, IOF_MM, startPolygon } from '../model/geometry';
+import { activeCourse, IOF_PURPLE, type ProjectData } from '../model/project';
+import type { Selection } from '../state/store';
+
+/** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
+export interface HitInfo {
+  role: 'control' | 'leg' | 'bend';
+  controlId?: string;
+  courseId?: string;
+  key?: string;
+  bendIndex?: number;
+  segment?: number;
+  /** Kuuluuko kohde aktiiviseen rataan. */
+  active: boolean;
+}
+
+const SELECT = '#F63A64';
+
+/** Tyylit lasketaan resoluution mukaan, jotta symbolit pysyvät oikean kokoisina kartalla. */
+function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
+  const kind = feature.get('kind') as string;
+  const color = feature.get('color') as string;
+  const w = Math.max(1, (feature.get('widthPx') as number) / resolution);
+  const opacity = (feature.get('opacity') as number | undefined) ?? 1;
+  const c = opacity < 1 ? withAlpha(color, opacity) : color;
+  switch (kind) {
+    case 'stroke':
+      return new Style({
+        stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round' }),
+        // Lähes läpinäkyvä täyttö, jotta rastin voi valita klikkaamalla myös ympyrän sisältä.
+        fill: feature.get('hit') ? new Fill({ color: 'rgba(255,255,255,0.01)' }) : undefined,
+      });
+    case 'none':
+      return new Style({ stroke: new Stroke({ color: 'rgba(255,255,255,0.01)', width: 12 }) });
+    case 'halo':
+      return new Style({ stroke: new Stroke({ color: 'rgba(246,58,100,0.35)', width: w * 5, lineCap: 'round', lineJoin: 'round' }) });
+    case 'number': {
+      const size = (feature.get('sizePx') as number) / resolution;
+      return new Style({
+        text: new Text({
+          text: feature.get('text') as string,
+          font: `${Math.max(6, size).toFixed(1)}px Arial, Helvetica, sans-serif`,
+          fill: new Fill({ color: c }),
+          stroke: new Stroke({ color: 'rgba(255,255,255,0.85)', width: Math.max(1, size * 0.12) }),
+          rotateWithView: false,
+        }),
+      });
+    }
+    case 'bend':
+      return new Style({
+        image: new RegularShape({
+          points: 4,
+          radius: 6,
+          angle: Math.PI / 4,
+          fill: new Fill({ color: '#FFFFFF' }),
+          stroke: new Stroke({ color: SELECT, width: 2 }),
+        }),
+      });
+    default:
+      return new Style();
+  }
+}
+
+function withAlpha(hex: string, a: number): string {
+  const m = hex.replace('#', '');
+  const n = parseInt(m.length === 3 ? m.split('').map((x) => x + x).join('') : m, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+export function createCourseLayer() {
+  const source = new VectorSource();
+  const layer = new VectorLayer({ source, style: styleFn, updateWhileAnimating: true, updateWhileInteracting: true });
+  return { layer, source };
+}
+
+interface BuildArgs {
+  project: ProjectData;
+  selection: Selection;
+  ppm: number;
+  height: number;
+  showOtherControls: boolean;
+}
+
+/** Rakentaa ratojen kohteet kartalle. */
+export function buildCourseFeatures({ project, selection, ppm, height, showOtherControls }: BuildArgs): Feature[] {
+  const out: Feature[] = [];
+  const ol = (p: Point) => pixelToOl(p, height);
+  const active = activeCourse(project);
+  const selectedControl = selection?.kind === 'control' ? selection.id : null;
+  const selectedLeg = selection && selection.kind !== 'control' ? selection.key : null;
+
+  const push = (geom: CircleGeom | LineString | Polygon | PointGeom, props: Record<string, unknown>, hit?: HitInfo) => {
+    const f = new Feature(geom);
+    f.setProperties({ ...props, hit });
+    out.push(f);
+  };
+
+  // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
+  if (project.showAll) {
+    const r = (IOF_MM.circleDiameter / 2) * ppm;
+    const rStart = (IOF_MM.startSide / Math.sqrt(3)) * ppm;
+    const base = { color: IOF_PURPLE, widthPx: 0.35 * ppm, opacity: 1 };
+    for (const c of Object.values(project.controls)) {
+      const hit: HitInfo = { role: 'control', controlId: c.id, active: true };
+      const halo = selectedControl === c.id;
+      if (c.kind === 'start') {
+        const poly = startPolygon(c.pos, [c.pos[0], c.pos[1] - 1], rStart);
+        const geom = () => new Polygon([[...poly, poly[0]].map(ol)]);
+        if (halo) push(geom(), { kind: 'halo', widthPx: base.widthPx });
+        push(geom(), { kind: 'stroke', ...base }, hit);
+      } else if (c.kind === 'finish') {
+        if (halo) push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'halo', widthPx: base.widthPx });
+        push(new CircleGeom(ol(c.pos), (IOF_MM.finishInner / 2) * ppm), { kind: 'stroke', ...base });
+        push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'stroke', ...base }, hit);
+      } else {
+        if (halo) push(new CircleGeom(ol(c.pos), r), { kind: 'halo', widthPx: base.widthPx });
+        push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', ...base }, hit);
+      }
+      const off = (c.kind === 'finish' ? (IOF_MM.finishOuter / 2) * ppm : c.kind === 'start' ? rStart : r) * 1.15;
+      push(new PointGeom(ol([c.pos[0] + off, c.pos[1] - off])), { kind: 'number', color: IOF_PURPLE, sizePx: IOF_MM.numberHeight * ppm, text: c.code, opacity: 1 });
+    }
+    return out;
+  }
+
+  // Muiden ratojen rastit himmennettyinä, kun lisätään rasteja (uudelleenkäyttöä varten).
+  if (showOtherControls && active) {
+    const r = (IOF_MM.circleDiameter / 2) * ppm;
+    for (const c of Object.values(project.controls)) {
+      if (c.kind !== 'control' || active.controlIds.includes(c.id)) continue;
+      push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', color: active.color, widthPx: 0.3 * ppm, opacity: 0.35 }, { role: 'control', controlId: c.id, active: false });
+      push(new PointGeom(ol([c.pos[0] + r * 1.1, c.pos[1] - r * 1.1])), { kind: 'number', color: active.color, sizePx: 2.6 * ppm, text: c.code, opacity: 0.5 });
+    }
+  }
+
+  // Aktiivinen rata piirretään viimeisenä, jotta se on päällimmäisenä.
+  const courses = project.courses.filter((c) => c.visible || c.id === project.activeCourseId);
+  courses.sort((a, b) => (a.id === project.activeCourseId ? 1 : 0) - (b.id === project.activeCourseId ? 1 : 0));
+  for (const course of courses) {
+    const isActive = course.id === project.activeCourseId;
+    const g = courseGeometry(project, course, ppm);
+    const base = { color: g.color, widthPx: g.lineWidthPx, opacity: isActive ? 1 : 0.55 };
+
+    for (const leg of g.legs) {
+      const selected = isActive && leg.key === selectedLeg;
+      if (selected) push(new LineString(leg.path.map(ol)), { kind: 'halo', widthPx: g.lineWidthPx });
+      for (const piece of leg.pieces) push(new LineString(piece.map(ol)), { kind: 'stroke', ...base });
+      // Näkymätön, leveämpi osuma-alue koko rastivälille (myös katkojen kohdalle).
+      push(new LineString(leg.path.map(ol)), { kind: 'none' }, { role: 'leg', courseId: course.id, key: leg.key, active: isActive });
+      if (selected) {
+        const bends = leg.path.slice(1, -1);
+        bends.forEach((b, i) => push(new PointGeom(ol(b)), { kind: 'bend' }, { role: 'bend', courseId: course.id, key: leg.key, bendIndex: i, active: true }));
+      }
+    }
+    for (const s of g.starts) {
+      if (isActive && selectedControl === s.controlId) push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), { kind: 'halo', widthPx: g.lineWidthPx });
+      push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), { kind: 'stroke', ...base }, { role: 'control', controlId: s.controlId, courseId: course.id, active: isActive });
+    }
+    for (const c of g.circles) {
+      if (isActive && selectedControl === c.controlId) push(new CircleGeom(ol(c.center), c.r), { kind: 'halo', widthPx: g.lineWidthPx });
+      push(new CircleGeom(ol(c.center), c.r), { kind: 'stroke', ...base }, { role: 'control', controlId: c.controlId, courseId: course.id, active: isActive });
+    }
+    for (const f of g.finishes) {
+      if (isActive && selectedControl === f.controlId) push(new CircleGeom(ol(f.center), f.rOuter), { kind: 'halo', widthPx: g.lineWidthPx });
+      push(new CircleGeom(ol(f.center), f.rInner), { kind: 'stroke', ...base });
+      push(new CircleGeom(ol(f.center), f.rOuter), { kind: 'stroke', ...base }, { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
+    }
+    for (const n of g.numbers) {
+      push(new PointGeom(ol(n.pos)), { kind: 'number', color: g.color, sizePx: g.numberPx, text: n.text, opacity: base.opacity });
+    }
+  }
+  return out;
+}
+
+/** Lähin murtoviivan osa ja sille projisoitu piste (kulmapisteen lisäämiseen). */
+export function nearestSegment(path: Point[], p: Point): { segment: number; point: Point } {
+  let best = { segment: 0, point: path[0], d: Infinity };
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i];
+    const b = path[i + 1];
+    const ab: Point = [b[0] - a[0], b[1] - a[1]];
+    const L = ab[0] * ab[0] + ab[1] * ab[1];
+    const t = L === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / L));
+    const q: Point = [a[0] + ab[0] * t, a[1] + ab[1] * t];
+    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d < best.d) best = { segment: i, point: q, d };
+  }
+  return { segment: best.segment, point: best.point };
+}
