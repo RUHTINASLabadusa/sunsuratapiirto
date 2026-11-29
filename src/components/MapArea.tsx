@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
+import { angleFrom, dragRotation, wheelRotation } from '../state/rotate';
 import { MapIcon } from './icons';
 
 interface Props {
@@ -12,8 +14,66 @@ const SHEET_H = 720;
 
 export function MapArea({ state, dispatch }: Props) {
   const pct = Math.round(state.zoom * 100);
+  const areaRef = useRef<HTMLElement>(null);
+  const drag = useRef<{ id: number; cx: number; cy: number; startAngle: number; startRotation: number } | null>(null);
+  const rotationRef = useRef(state.rotation);
+  rotationRef.current = state.rotation;
+
+  // Rulla zoomaa, Alt+rulla kiertää. Kuuntelija ei saa olla passiivinen, jotta selaimen oma vieritys estyy.
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
+      e.preventDefault();
+      if (e.altKey) {
+        const step = wheelRotation(e.deltaY);
+        if (step) dispatch({ type: 'rotateBy', degrees: step });
+      } else if (e.deltaY !== 0) {
+        dispatch({ type: e.deltaY < 0 ? 'zoomIn' : 'zoomOut' });
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [dispatch]);
+
+  // Alt+raahaus tyhjästä kohdasta kiertää karttaa keskipisteen ympäri.
+  const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!e.altKey || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    drag.current = {
+      id: e.pointerId,
+      cx,
+      cy,
+      startAngle: angleFrom(cx, cy, e.clientX, e.clientY),
+      startRotation: rotationRef.current,
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const deg = dragRotation(d.startRotation, d.startAngle, angleFrom(d.cx, d.cy, e.clientX, e.clientY));
+    dispatch({ type: 'setRotation', degrees: deg });
+  };
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  };
+
   return (
-    <main className="map-area" aria-label="Kartta">
+    <main
+      ref={areaRef}
+      className="map-area"
+      aria-label="Kartta"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+    >
       <div
         className="map-sheet"
         data-testid="map-sheet"

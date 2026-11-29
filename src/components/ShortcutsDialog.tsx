@@ -38,6 +38,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['Välilyönti + veto', 'Siirrä'],
       ['0', 'Sovita'],
       ['Q / E', 'Kierrä 5° (Shift 45°)'],
+      ['Alt + rulla', 'Kierrä 5°'],
+      ['Alt + veto', 'Kierrä vapaasti'],
       ['Shift+N', 'Pohjoinen ylös'],
       ['Alt+1–9', 'Näkyvä rata'],
     ],

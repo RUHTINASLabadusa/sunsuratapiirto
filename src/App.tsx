@@ -12,6 +12,11 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Pelkkä Alt ei saa siirtää Chromen kohdistusta selaimen valikkoon, koska Alt+rulla ja Alt+raahaus kiertävät karttaa.
+      if (e.key === 'Alt') {
+        e.preventDefault();
+        return;
+      }
       if (isTypingTarget(e.target)) return;
       const action = actionForKey(e);
       if (!action) return;
