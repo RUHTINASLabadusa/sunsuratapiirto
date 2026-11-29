@@ -7,9 +7,12 @@ import { MapArea } from './components/MapArea';
 import { SidePanel } from './components/SidePanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ImportDialog } from './components/ImportDialog';
+import { GeorefView } from './georef/GeorefView';
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const georefOpenRef = useRef(false);
+  georefOpenRef.current = state.georefOpen;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -19,6 +22,8 @@ export function App() {
         return;
       }
       if (isTypingTarget(e.target)) return;
+      // Kohdistusnäkymässä karttanäkymän pikanäppäimet eivät ole käytössä.
+      if (georefOpenRef.current) return;
       const action = actionForKey(e);
       if (!action) return;
       e.preventDefault();
@@ -63,8 +68,15 @@ export function App() {
       <TopBar state={state} dispatch={dispatch} />
       <ToolBar state={state} dispatch={dispatch} />
       <MapArea state={state} dispatch={dispatch} />
-      <SidePanel state={state} />
+      <SidePanel state={state} dispatch={dispatch} />
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
+      {state.georefOpen && state.map && (
+        <GeorefView
+          map={state.map}
+          onCancel={() => dispatch({ type: 'closeGeoref' })}
+          onDone={(georef) => dispatch({ type: 'setGeoref', georef })}
+        />
+      )}
       {state.importDialog && (
         <ImportDialog
           initialFiles={state.importDialog.files}

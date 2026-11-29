@@ -1,5 +1,6 @@
 import { Mode, ToolId, isToolInMode } from './tools';
 import type { LoadedMap } from '../import/loadMap';
+import type { Georef } from '../geo/georef';
 
 export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 8;
@@ -24,6 +25,8 @@ export interface AppState {
   importDialog: { files: File[] } | null;
   /** Kasvaa aina, kun kartta pitää sovittaa näkymään (0, uusi kartta). */
   fitRequest: number;
+  /** Pisteparikohdistuksen näkymä auki. */
+  georefOpen: boolean;
 }
 
 export const initialState: AppState = {
@@ -40,6 +43,7 @@ export const initialState: AppState = {
   map: null,
   importDialog: null,
   fitRequest: 0,
+  georefOpen: false,
 };
 
 export type Action =
@@ -59,7 +63,10 @@ export type Action =
   | { type: 'closeOverlays' }
   | { type: 'openImport'; files?: File[] }
   | { type: 'setMap'; map: LoadedMap }
-  | { type: 'fit' };
+  | { type: 'fit' }
+  | { type: 'openGeoref' }
+  | { type: 'closeGeoref' }
+  | { type: 'setGeoref'; georef: Georef };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -122,6 +129,14 @@ export function reducer(state: AppState, action: Action): AppState {
         rotation: 0,
         fitRequest: state.fitRequest + 1,
       };
+    case 'openGeoref':
+      return state.map ? { ...state, georefOpen: true, shortcutsOpen: false, importDialog: null } : state;
+    case 'closeGeoref':
+      return { ...state, georefOpen: false };
+    case 'setGeoref':
+      return state.map
+        ? { ...state, map: { ...state.map, georef: action.georef }, georefOpen: false, saved: false }
+        : state;
     case 'fit':
       return state.map ? { ...state, fitRequest: state.fitRequest + 1 } : { ...state, zoom: 1 };
   }
