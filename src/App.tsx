@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
-import { removeFromCourse, setLegBends } from './model/project';
+import { deleteControl, removeFromCourse, setLegBends } from './model/project';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
@@ -34,7 +34,7 @@ export function App() {
         if (!sel) return;
         e.preventDefault();
         if (sel.kind === 'control') {
-          dispatch({ type: 'edit', project: removeFromCourse(st.project, sel.id), selection: null });
+          dispatch({ type: 'edit', project: st.project.showAll ? deleteControl(st.project, sel.id) : removeFromCourse(st.project, sel.id), selection: null });
         } else {
           const c = st.project.courses.find((x) => x.id === sel.courseId);
           const bends = c?.legs[sel.key]?.bends ?? [];

@@ -7,8 +7,11 @@ import { toolsForMode } from '../state/tools';
 import {
   IOF_PURPLE,
   activeCourse,
+  DEFAULT_LEG_GAP_MM,
   addCourse,
   controlNumber,
+  deleteControl,
+  selectCourse,
   removeCourse,
   removeFromCourse,
   setControlCode,
@@ -44,7 +47,7 @@ export function SidePanel({ state, dispatch }: Props) {
   const p = state.project;
   const map = state.map;
   const mpp = map?.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
-  const edit = (project: ProjectData, history = true) => dispatch({ type: 'edit', project, history });
+  const edit = (project: ProjectData, history = true, selection?: AppState['selection']) => dispatch({ type: 'edit', project, history, selection });
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const km = (px: number) => (mpp ? `${formatNumber((px * mpp) / 1000, 1)} km` : null);
@@ -59,20 +62,24 @@ export function SidePanel({ state, dispatch }: Props) {
               + Uusi rata
             </button>
           </div>
-          <div className="course-row is-dashed">
+          <div
+            className={`course-row is-dashed ${p.showAll ? 'is-active' : ''}`}
+            onClick={() => map && !p.showAll && edit({ ...p, showAll: true }, false, null)}
+            data-testid="all-controls-row"
+          >
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
               <circle cx="6" cy="6" r="4.5" fill="none" stroke={IOF_PURPLE} strokeWidth="1.6" />
             </svg>
-            <span className="muted grow">Kaikki rastit · {Object.values(p.controls).filter((c) => c.kind === 'control').length}</span>
+            <span className={`grow ${p.showAll ? 'strong' : 'muted'}`}>Kaikki rastit · {Object.values(p.controls).filter((c) => c.kind === 'control').length}</span>
           </div>
           {p.courses.map((c) => {
-            const isActive = c.id === p.activeCourseId;
+            const isActive = !p.showAll && c.id === p.activeCourseId;
             const len = km(courseLengthPx(p, c));
             return (
               <div
                 key={c.id}
                 className={`course-row ${isActive ? 'is-active' : ''}`}
-                onClick={() => !isActive && edit({ ...p, activeCourseId: c.id }, false)}
+                onClick={() => !isActive && edit(selectCourse(p, c.id), false, null)}
                 data-testid="course-row"
               >
                 <span className="course-dot" style={{ background: c.color }} />
@@ -204,6 +211,47 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   const sel = state.selection;
   const course = activeCourse(p);
   const edit = (project: ProjectData, selection?: AppState['selection']) => dispatch({ type: 'edit', project, selection });
+
+  if (p.showAll) {
+    const c = sel?.kind === 'control' ? p.controls[sel.id] : undefined;
+    if (!c) {
+      return (
+        <section className="panel-section">
+          <div className="section-head">
+            <h2>Kaikki rastit</h2>
+          </div>
+          <span className="muted small">
+            Näkymässä ovat kaikki rastit ilman ratoja. Lähtö-, Rasti- ja Maali-työkaluilla voit lisätä radattomia rasteja, ja Valitse-työkalulla
+            voit siirtää niitä. Valitse rata yläpuolelta palataksesi ratapiirtoon.
+          </span>
+        </section>
+      );
+    }
+    const usedOn = p.courses.filter((x) => x.controlIds.includes(c.id));
+    return (
+      <section className="panel-section">
+        <div className="section-head">
+          <h2>Valittu</h2>
+          <span className="strong">{c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${c.code}`}</span>
+        </div>
+        <label className="prop-row">
+          <span className="prop-label">Rastikoodi</span>
+          <input
+            key={c.id}
+            className="text-input grow"
+            defaultValue={c.code}
+            aria-label="Rastikoodi"
+            onBlur={(e) => e.target.value.trim() && e.target.value !== c.code && edit(setControlCode(p, c.id, e.target.value.trim()))}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </label>
+        <span className="muted small">{usedOn.length > 0 ? `Radoilla: ${usedOn.map((x) => x.name).join(', ')}` : 'Ei millään radalla'}</span>
+        <button className="chip-btn danger" onClick={() => edit(deleteControl(p, c.id), null)}>
+          Poista rasti kaikilta radoilta (Delete)
+        </button>
+      </section>
+    );
+  }
   if (!course) return null;
 
   if (sel?.kind === 'control' && p.controls[sel.id]) {
@@ -320,6 +368,22 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           aria-label="Viivan paksuus"
         />
         <span className="prop-value">{formatNumber(course.lineWidthMm, 2)} mm</span>
+      </label>
+      <label className="prop-row">
+        <span className="prop-label">Katko</span>
+        <input
+          type="range"
+          className="range grow"
+          min={0}
+          max={150}
+          step={5}
+          value={Math.round((course.legGapMm ?? DEFAULT_LEG_GAP_MM) * 100)}
+          style={{ ['--fill' as string]: `${(((course.legGapMm ?? DEFAULT_LEG_GAP_MM) * 100) / 150) * 100}%` }}
+          onChange={(e) => dispatch({ type: 'edit', project: updateCourseProps(p, course.id, { legGapMm: Number(e.target.value) / 100 }), history: false })}
+          aria-label="Katko viivan ja rastin välissä"
+          title="Tyhjä väli rastiväliviivan päiden ja rastisymbolin välissä"
+        />
+        <span className="prop-value">{formatNumber(course.legGapMm ?? DEFAULT_LEG_GAP_MM, 2)} mm</span>
       </label>
       <button className="chip-btn danger" onClick={() => edit(removeCourse(p, course.id), null)}>
         Poista rata

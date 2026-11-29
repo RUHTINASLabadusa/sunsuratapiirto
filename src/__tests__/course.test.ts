@@ -1,4 +1,4 @@
-import { addControl, addCourse, emptyProject, removeFromCourse, removeCourse, setFinish, setStart, controlNumber, activeCourse } from '../model/project';
+import { addFreeControl, deleteControl, addControl, addCourse, emptyProject, removeFromCourse, removeCourse, setFinish, setStart, controlNumber, activeCourse } from '../model/project';
 import { cutPolyline, numberPosition, courseGeometry } from '../model/geometry';
 import { initialState, reducer } from '../state/store';
 
@@ -77,6 +77,30 @@ describe('geometria', () => {
     expect(g.legs).toHaveLength(3);
     expect(g.numbers.map((n) => n.text)).toEqual(['1', '2']);
     expect(g.circles[0].r).toBeCloseTo(25);
+  });
+});
+
+describe('katkot ja Kaikki rastit', () => {
+  it('rastiväliviivan molemmissa päissä on katko, myös lähtökolmion kärjen jälkeen', () => {
+    let p = setStart(emptyProject, [0, 0]).project;
+    p = addControl(p, [200, 0]).project;
+    const g = courseGeometry(p, activeCourse(p)!, 10);
+    const [a, b] = g.legs[0].pieces[0];
+    const rStart = (6 / Math.sqrt(3)) * 10;
+    expect(a[0]).toBeCloseTo(rStart + 5); // kolmion kärki + 0,5 mm
+    expect(b[0]).toBeCloseTo(200 - 25 - 5);
+    expect(g.starts[0].polygon[0][0]).toBeCloseTo(rStart);
+  });
+
+  it('radaton rasti ja poisto kaikilta radoilta', () => {
+    const a = addControl(emptyProject, [0, 0]);
+    const b = addControl(a.project, [10, 0]);
+    const free = addFreeControl(b.project, [5, 5], 'control');
+    expect(ids(free.project)).toEqual([a.id, b.id]);
+    const p = deleteControl(free.project, a.id);
+    expect(ids(p)).toEqual([b.id]);
+    expect(p.controls[a.id]).toBeUndefined();
+    expect(p.controls[free.id]).toBeDefined();
   });
 });
 

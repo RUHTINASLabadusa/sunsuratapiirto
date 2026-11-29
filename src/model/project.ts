@@ -29,6 +29,8 @@ export interface Course {
   /** Viivan paksuus paperimillimetreinä (IOF 0,35 mm). */
   lineWidthMm: number;
   visible: boolean;
+  /** Tyhjä väli rastiväliviivan päiden ja symbolin reunan välissä, paperimillimetreinä. */
+  legGapMm?: number;
   /** Rastivälikohtaiset tiedot, avain `${from}>${to}`. */
   legs: Record<string, LegStyle>;
 }
@@ -41,6 +43,8 @@ export interface ProjectData {
   mapScale: number;
   /** Ratasymbolien koon kerroin, 1 = IOF. */
   symbolScale: number;
+  /** Kaikki rastit -näkymä: näytetään kaikki rastit ilman ratoja. */
+  showAll?: boolean;
 }
 
 export const IOF_PURPLE = '#A62C91';
@@ -51,7 +55,10 @@ export const emptyProject: ProjectData = {
   activeCourseId: null,
   mapScale: 10000,
   symbolScale: 1,
+  showAll: false,
 };
+
+export const DEFAULT_LEG_GAP_MM = 0.5;
 
 export const legKey = (from: string, to: string) => `${from}>${to}`;
 
@@ -83,9 +90,10 @@ export function addCourse(p: ProjectData, name?: string): ProjectData {
     color: IOF_PURPLE,
     lineWidthMm: 0.35,
     visible: true,
+    legGapMm: DEFAULT_LEG_GAP_MM,
     legs: {},
   };
-  return { ...p, courses: [...p.courses, course], activeCourseId: id };
+  return { ...p, courses: [...p.courses, course], activeCourseId: id, showAll: false };
 }
 
 function ensureCourse(p: ProjectData): ProjectData {
@@ -186,7 +194,31 @@ export function setLegBends(p: ProjectData, courseId: string, key: string, bends
   });
 }
 
-export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible'>>): ProjectData {
+/** Lisää radattoman rastin (Kaikki rastit -näkymä). */
+export function addFreeControl(p: ProjectData, pos: Point, kind: ControlKind): { project: ProjectData; id: string } {
+  const id = newId('c');
+  return { project: { ...p, controls: { ...p.controls, [id]: { id, kind, pos, code: nextCode(p, kind) } } }, id };
+}
+
+/** Poistaa rastin kokonaan kaikilta radoilta. */
+export function deleteControl(p: ProjectData, id: string): ProjectData {
+  if (!p.controls[id]) return p;
+  const controls = { ...p.controls };
+  delete controls[id];
+  const courses = p.courses.map((c) => {
+    if (!c.controlIds.includes(id)) return c;
+    const legs = Object.fromEntries(Object.entries(c.legs).filter(([k]) => !k.split('>').includes(id)));
+    return { ...c, controlIds: c.controlIds.filter((x) => x !== id), legs };
+  });
+  return { ...p, controls, courses };
+}
+
+/** Vaihtaa aktiivisen radan (ja poistuu Kaikki rastit -näkymästä). */
+export function selectCourse(p: ProjectData, id: string): ProjectData {
+  return { ...p, activeCourseId: id, showAll: false };
+}
+
+export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm'>>): ProjectData {
   return updateCourse(p, id, (c) => ({ ...c, ...patch }));
 }
 

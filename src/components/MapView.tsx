@@ -18,7 +18,7 @@ import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } 
 import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
-import { activeCourse, addControl, moveControl, setFinish, setLegBends, setStart } from '../model/project';
+import { activeCourse, addControl, addFreeControl, moveControl, setFinish, setLegBends, setStart } from '../model/project';
 import type { AppState as S } from '../state/store';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
@@ -153,6 +153,17 @@ export function MapView({ state, dispatch }: Props) {
         return;
       }
 
+      // Kaikki rastit -näkymä: lisätään radattomia rasteja, olemassa olevan klikkaus valitsee.
+      if (p.showAll) {
+        const kind = st.tool === 'lahto' ? 'start' : st.tool === 'maali' ? 'finish' : st.tool === 'rasti' ? 'control' : null;
+        if (h?.role === 'control') dispatch({ type: 'select', selection: { kind: 'control', id: h.controlId! } });
+        else if (kind) {
+          const r = addFreeControl(p, pos, kind);
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+        } else dispatch({ type: 'select', selection: null });
+        return;
+      }
+
       switch (st.tool) {
         case 'lahto': {
           const r = setStart(p, pos);
@@ -181,7 +192,7 @@ export function MapView({ state, dispatch }: Props) {
           if (!h) dispatch({ type: 'select', selection: null });
           else if (h.role === 'control') {
             // Toisen radan rastin klikkaus vaihtaa aktiivisen radan.
-            const project = !h.active && h.courseId ? { ...p, activeCourseId: h.courseId } : p;
+            const project = !h.active && h.courseId ? { ...p, activeCourseId: h.courseId, showAll: false } : p;
             dispatch(project === p ? { type: 'select', selection: { kind: 'control', id: h.controlId! } } : { type: 'edit', project, selection: { kind: 'control', id: h.controlId! }, history: false });
           } else if (h.role === 'leg' && h.active) dispatch({ type: 'select', selection: { kind: 'leg', courseId: h.courseId!, key: h.key! } });
           else if (h.role === 'bend') dispatch({ type: 'select', selection: { kind: 'bend', courseId: h.courseId!, key: h.key!, index: h.bendIndex! } });

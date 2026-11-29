@@ -1,5 +1,5 @@
 import type { Point } from '../geo/affine';
-import { controlNumber, legKey, type Course, type ProjectData } from './project';
+import { DEFAULT_LEG_GAP_MM, controlNumber, legKey, type Course, type ProjectData } from './project';
 
 /** IOF-ratasymbolien mitat paperimillimetreinä (ISOM 2017-2). */
 export const IOF_MM = {
@@ -109,11 +109,21 @@ export function numberPosition(center: Point, prev: Point | null, next: Point | 
   return add(center, mul(unit(d), distance));
 }
 
+/** Lähtökolmio, jonka kärki osoittaa kohti pistettä toward. */
+export function startPolygon(center: Point, toward: Point, rStart: number): Point[] {
+  const dir = Math.atan2(toward[1] - center[1], toward[0] - center[0]);
+  return [0, 120, 240].map((deg) => {
+    const a = dir + (deg * Math.PI) / 180;
+    return [center[0] + rStart * Math.cos(a), center[1] + rStart * Math.sin(a)] as Point;
+  });
+}
+
 export function courseGeometry(p: ProjectData, course: Course, ppm: number): CourseGeometry {
   const r = (IOF_MM.circleDiameter / 2) * ppm;
   const rStart = (IOF_MM.startSide / Math.sqrt(3)) * ppm;
   const rFinIn = (IOF_MM.finishInner / 2) * ppm;
   const rFinOut = (IOF_MM.finishOuter / 2) * ppm;
+  const gap = (course.legGapMm ?? DEFAULT_LEG_GAP_MM) * ppm;
   const ids = course.controlIds.filter((id) => p.controls[id]);
   const ctrls = ids.map((id) => p.controls[id]);
   const g: CourseGeometry = {
@@ -135,18 +145,14 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
   };
   const discOf = (i: number): Disc => {
     const c = ctrls[i];
-    return { center: c.pos, r: c.kind === 'start' ? rStart * 0.75 : c.kind === 'finish' ? rFinOut : r };
+    return { center: c.pos, r: (c.kind === 'start' ? rStart : c.kind === 'finish' ? rFinOut : r) + gap };
   };
   const allDiscs = ctrls.map((_, i) => discOf(i));
 
   ctrls.forEach((c, i) => {
     if (c.kind === 'start') {
       const next = i + 1 < ctrls.length ? pathOf(i)[1] : ([c.pos[0], c.pos[1] - 1] as Point);
-      const dir = Math.atan2(next[1] - c.pos[1], next[0] - c.pos[0]);
-      const polygon = [0, 120, 240].map((deg) => {
-        const a = dir + (deg * Math.PI) / 180;
-        return [c.pos[0] + rStart * Math.cos(a), c.pos[1] + rStart * Math.sin(a)] as Point;
-      });
+      const polygon = startPolygon(c.pos, next, rStart);
       g.starts.push({ controlId: c.id, index: i, polygon });
     } else if (c.kind === 'finish') {
       g.finishes.push({ controlId: c.id, index: i, center: c.pos, rInner: rFinIn, rOuter: rFinOut });
@@ -166,11 +172,10 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
 
   for (let i = 0; i < ctrls.length - 1; i++) {
     const path = pathOf(i);
-    // Viiva alkaa ja päättyy symbolin reunaan ja katkeaa muiden rastien kohdalla.
+    // Viiva alkaa ja päättyy pienen katkon päähän symbolin reunasta ja katkeaa muiden rastien kohdalla.
     const discs = allDiscs.filter((_, j) => j !== i && j !== i + 1);
     const from = discOf(i);
     const to = discOf(i + 1);
-    if (ctrls[i].kind === 'start') from.r = rStart * 0.62;
     const pieces = cutPolyline(path, [from, to, ...discs]);
     g.legs.push({ key: legKey(ctrls[i].id, ctrls[i + 1].id), fromId: ctrls[i].id, toId: ctrls[i + 1].id, index: i, path, pieces });
   }

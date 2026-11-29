@@ -9,8 +9,8 @@ import { Fill, RegularShape, Stroke, Style, Text } from 'ol/style';
 import type { FeatureLike } from 'ol/Feature';
 import type { Point } from '../geo/affine';
 import { pixelToOl } from '../geo/pixel';
-import { courseGeometry, IOF_MM } from '../model/geometry';
-import { activeCourse, type ProjectData } from '../model/project';
+import { courseGeometry, IOF_MM, startPolygon } from '../model/geometry';
+import { activeCourse, IOF_PURPLE, type ProjectData } from '../model/project';
 import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
@@ -105,6 +105,33 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
     f.setProperties({ ...props, hit });
     out.push(f);
   };
+
+  // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
+  if (project.showAll) {
+    const r = (IOF_MM.circleDiameter / 2) * ppm;
+    const rStart = (IOF_MM.startSide / Math.sqrt(3)) * ppm;
+    const base = { color: IOF_PURPLE, widthPx: 0.35 * ppm, opacity: 1 };
+    for (const c of Object.values(project.controls)) {
+      const hit: HitInfo = { role: 'control', controlId: c.id, active: true };
+      const halo = selectedControl === c.id;
+      if (c.kind === 'start') {
+        const poly = startPolygon(c.pos, [c.pos[0], c.pos[1] - 1], rStart);
+        const geom = () => new Polygon([[...poly, poly[0]].map(ol)]);
+        if (halo) push(geom(), { kind: 'halo', widthPx: base.widthPx });
+        push(geom(), { kind: 'stroke', ...base }, hit);
+      } else if (c.kind === 'finish') {
+        if (halo) push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'halo', widthPx: base.widthPx });
+        push(new CircleGeom(ol(c.pos), (IOF_MM.finishInner / 2) * ppm), { kind: 'stroke', ...base });
+        push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'stroke', ...base }, hit);
+      } else {
+        if (halo) push(new CircleGeom(ol(c.pos), r), { kind: 'halo', widthPx: base.widthPx });
+        push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', ...base }, hit);
+      }
+      const off = (c.kind === 'finish' ? (IOF_MM.finishOuter / 2) * ppm : c.kind === 'start' ? rStart : r) * 1.15;
+      push(new PointGeom(ol([c.pos[0] + off, c.pos[1] - off])), { kind: 'number', color: IOF_PURPLE, sizePx: IOF_MM.numberHeight * ppm, text: c.code, opacity: 1 });
+    }
+    return out;
+  }
 
   // Muiden ratojen rastit himmennettyinä, kun lisätään rasteja (uudelleenkäyttöä varten).
   if (showOtherControls && active) {
