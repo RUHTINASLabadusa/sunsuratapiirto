@@ -139,6 +139,10 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .number-field input::-webkit-inner-spin-button { display: none; }
 .number-field input:focus { outline: none; }
 .number-field:focus-within { outline: 2px solid var(--accent-soft); }
+.number-field { padding-right: 3px; }
+.stepper { display: flex; flex-direction: column; gap: 1px; margin-left: 4px; }
+.stepper button { width: 18px; height: 12px; border: 0; border-radius: 3px; padding: 0; background: var(--border-2); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.stepper button:hover { background: #4a3d42; color: var(--text); }
 .chip-btn { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--raised); font-size: 12px; }
 .opacity-value { width: 40px; text-align: right; font-weight: 500; }
 

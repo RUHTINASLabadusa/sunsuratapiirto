@@ -40,3 +40,17 @@ describe('kierto hiirellä', () => {
     expect(sheet.style.transform).toContain('rotate(90deg)');
   });
 });
+
+describe('kierron nuolipainikkeet', () => {
+  it('kääntävät asteen kerrallaan ja jatkavat nollan yli', () => {
+    render(<App />);
+    const sheet = screen.getByTestId('map-sheet');
+    fireEvent.click(screen.getByRole('button', { name: 'Kierrä 1° vastapäivään' }));
+    expect(sheet.style.transform).toContain('rotate(359deg)');
+    fireEvent.click(screen.getByRole('button', { name: 'Kierrä 1° myötäpäivään' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kierrä 1° myötäpäivään' }));
+    expect(sheet.style.transform).toContain('rotate(1deg)');
+    fireEvent.keyDown(screen.getByLabelText('Kierto'), { key: 'ArrowUp' });
+    expect(sheet.style.transform).toContain('rotate(2deg)');
+  });
+});

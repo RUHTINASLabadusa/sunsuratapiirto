@@ -119,8 +119,22 @@ export function MapArea({ state, dispatch }: Props) {
             max={359}
             value={state.rotation}
             onChange={(e) => dispatch({ type: 'setRotation', degrees: Number(e.target.value) || 0 })}
+            onKeyDown={(e) => {
+              // Nuolinäppäimet kääntävät asteen kerrallaan ja jatkavat 359° → 0° yli.
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              dispatch({ type: 'rotateBy', degrees: e.key === 'ArrowUp' ? 1 : -1 });
+            }}
           />
           °
+          <span className="stepper">
+            <button type="button" aria-label="Kierrä 1° myötäpäivään" onClick={() => dispatch({ type: 'rotateBy', degrees: 1 })}>
+              <svg width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M1 4l3-3 3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            <button type="button" aria-label="Kierrä 1° vastapäivään" onClick={() => dispatch({ type: 'rotateBy', degrees: -1 })}>
+              <svg width="8" height="5" viewBox="0 0 8 5" aria-hidden="true"><path d="M1 1l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          </span>
         </span>
         <button className="chip-btn" title="Pohjoinen ylös (Shift+N)" onClick={() => dispatch({ type: 'northUp' })}>
           Pohjoinen ylös
