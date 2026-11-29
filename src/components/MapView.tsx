@@ -48,8 +48,13 @@ export function MapView({ state, dispatch }: Props) {
         keyboard: false,
         mouseWheelZoom: false,
       }).extend([
-        // Alt+rulla kääntää karttaa, joten zoom vain ilman Altia.
-        new MouseWheelZoom({ condition: (e: MapBrowserEvent) => !(e.originalEvent as WheelEvent).altKey }),
+        // Alt+rulla kääntää ja Ctrl+rulla hienosäätää, joten tavallinen zoom vain ilman niitä.
+        new MouseWheelZoom({
+          condition: (e: MapBrowserEvent) => {
+            const w = e.originalEvent as WheelEvent;
+            return !w.altKey && !w.ctrlKey;
+          },
+        }),
       ]),
     });
     olMap.current = m;

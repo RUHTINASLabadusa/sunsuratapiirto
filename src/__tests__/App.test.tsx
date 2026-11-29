@@ -58,3 +58,19 @@ describe('kartan tuonti', () => {
     expect(screen.getByText(/PDF-kartat/)).toBeInTheDocument();
   });
 });
+
+describe('zoomin hienosäätö', () => {
+  it('Ctrl + painike ja Ctrl + rulla muuttavat zoomia prosentin', () => {
+    render(<App />);
+    const value = () => screen.getByTitle('Sovita kartta näkymään (0)').textContent;
+    fireEvent.click(screen.getByRole('button', { name: 'Lähennä' }), { ctrlKey: true });
+    expect(value()).toBe('101 %');
+    fireEvent.click(screen.getByRole('button', { name: 'Loitonna' }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Loitonna' }), { ctrlKey: true });
+    expect(value()).toBe('99 %');
+    fireEvent.wheel(screen.getByTestId('map-sheet'), { deltaY: -100, ctrlKey: true });
+    expect(value()).toBe('100 %');
+    fireEvent.click(screen.getByRole('button', { name: 'Lähennä' }));
+    expect(value()).toBe('125 %');
+  });
+});

@@ -28,7 +28,11 @@ export function MapArea({ state, dispatch }: Props) {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
-      if (e.altKey) {
+      if (e.ctrlKey && !e.altKey) {
+        // Ctrl+rulla hienosäätää zoomia prosentin kerrallaan (estää samalla Chromen oman sivuzoomin).
+        e.preventDefault();
+        if (e.deltaY !== 0) dispatch({ type: 'zoomByPercent', percent: e.deltaY < 0 ? 1 : -1 });
+      } else if (e.altKey) {
         e.preventDefault();
         const step = wheelRotation(e.deltaY);
         if (step) dispatch({ type: 'rotateBy', degrees: step });
@@ -109,13 +113,13 @@ export function MapArea({ state, dispatch }: Props) {
       )}
 
       <div className="floating-bar">
-        <button className="icon-btn" aria-label="Loitonna" onClick={() => dispatch({ type: 'zoomOut' })} disabled={state.zoom <= ZOOM_MIN}>
+        <button className="icon-btn" aria-label="Loitonna" title="Loitonna (Ctrl: 1 %)" onClick={(e) => dispatch(e.ctrlKey ? { type: 'zoomByPercent', percent: -1 } : { type: 'zoomOut' })} disabled={state.zoom <= ZOOM_MIN}>
           −
         </button>
         <button className="zoom-value" title="Sovita kartta näkymään (0)" onClick={() => dispatch({ type: 'fit' })}>
           {pct} %
         </button>
-        <button className="icon-btn" aria-label="Lähennä" onClick={() => dispatch({ type: 'zoomIn' })} disabled={state.zoom >= ZOOM_MAX}>
+        <button className="icon-btn" aria-label="Lähennä" title="Lähennä (Ctrl: 1 %)" onClick={(e) => dispatch(e.ctrlKey ? { type: 'zoomByPercent', percent: 1 } : { type: 'zoomIn' })} disabled={state.zoom >= ZOOM_MAX}>
           +
         </button>
         <span className="bar-divider" />

@@ -50,6 +50,7 @@ export type Action =
   | { type: 'zoomIn' }
   | { type: 'zoomOut' }
   | { type: 'setZoom'; zoom: number }
+  | { type: 'zoomByPercent'; percent: number }
   | { type: 'rotateBy'; degrees: number }
   | { type: 'setRotation'; degrees: number }
   | { type: 'northUp' }
@@ -90,6 +91,11 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, zoom: clamp(state.zoom * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX) };
     case 'zoomOut':
       return { ...state, zoom: clamp(state.zoom / ZOOM_STEP, ZOOM_MIN, ZOOM_MAX) };
+    case 'zoomByPercent': {
+      // Hienosäätö: yksi prosenttiyksikkö kerrallaan, pyöristettynä tasaprosenttiin.
+      const pct = Math.round(state.zoom * 100) + action.percent;
+      return { ...state, zoom: clamp(pct / 100, ZOOM_MIN, ZOOM_MAX) };
+    }
     case 'setZoom':
       return { ...state, zoom: clamp(action.zoom, ZOOM_MIN, ZOOM_MAX) };
     case 'rotateBy':
