@@ -15,12 +15,13 @@ export interface KeyInput {
  */
 export function actionForKey(e: KeyInput): Action | null {
   const ctrl = e.ctrlKey || e.metaKey;
-  if (ctrl || e.altKey) return null; // Ctrl- ja Alt-yhdistelmät tulevat myöhemmissä vaiheissa.
+  if (ctrl && !e.altKey && e.key.toLowerCase() === 'i') return { type: 'openImport' };
+  if (ctrl || e.altKey) return null; // Muut Ctrl- ja Alt-yhdistelmät tulevat myöhemmissä vaiheissa.
 
   if (e.key === 'Tab') return { type: 'toggleMode' };
   if (e.key === 'Escape') return { type: 'closeOverlays' };
   if (e.key === '?') return { type: 'toggleShortcuts' };
-  if (e.key === '0') return { type: 'setZoom', zoom: 1 };
+  if (e.key === '0') return { type: 'fit' };
   if (e.key === '+') return { type: 'zoomIn' };
   if (e.key === '-') return { type: 'zoomOut' };
 

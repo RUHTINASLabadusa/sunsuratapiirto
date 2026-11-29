@@ -1,4 +1,7 @@
 import type { AppState } from '../state/store';
+import { metersPerPixel } from '../geo/georef';
+import { CRS_LABEL } from '../geo/crs';
+import { formatNumber } from '../format';
 import { toolsForMode } from '../state/tools';
 
 const TOOL_HINTS: Record<string, string> = {
@@ -30,7 +33,7 @@ export function SidePanel({ state }: { state: AppState }) {
             </svg>
             <span className="muted grow">Kaikki rastit · 0</span>
           </div>
-          <p className="empty-text">Ei vielä ratoja. Tuo ensin kartta.</p>
+          <p className="empty-text">{state.map ? 'Ei vielä ratoja. Ratojen piirto tulee seuraavissa vaiheissa.' : 'Ei vielä ratoja. Tuo ensin kartta.'}</p>
         </section>
       ) : (
         <section className="panel-section">
@@ -38,6 +41,26 @@ export function SidePanel({ state }: { state: AppState }) {
             <h2>Reitinvalinnat</h2>
           </div>
           <p className="empty-text">Ei vielä reitinvalintoja. Valitse rastiväli ja piirrä reitti R-työkalulla.</p>
+        </section>
+      )}
+
+      {state.map && (
+        <section className="panel-section">
+          <div className="section-head">
+            <h2>Kartta</h2>
+          </div>
+          <span className="strong">{state.map.name}</span>
+          <span className="muted small">
+            {formatNumber(state.map.width)} × {formatNumber(state.map.height)} px
+          </span>
+          {state.map.georef ? (
+            <span className="muted small">
+              {CRS_LABEL[state.map.georef.crs]} · 1 px ≈{' '}
+              {formatNumber(metersPerPixel(state.map.georef, state.map.width, state.map.height), 2)} m
+            </span>
+          ) : (
+            <span className="warn small">Ei kohdistusta</span>
+          )}
         </section>
       )}
 

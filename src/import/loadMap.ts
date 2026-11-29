@@ -1,0 +1,119 @@
+import type { Georef } from '../geo/georef';
+import { parseWorldFile } from '../geo/worldfile';
+import { parseCalibrationJson } from '../geo/calibrationJson';
+import { readKmz } from '../geo/kmz';
+import { guessCrs } from '../geo/crs';
+import { bestMatch, classify, splitName, type ClassifiedFile } from './classify';
+
+export interface LoadedMap {
+  name: string;
+  url: string;
+  width: number;
+  height: number;
+  bytes: number;
+  georef: Georef | null;
+}
+
+export interface ImportPlan {
+  files: ClassifiedFile[];
+  /** Tiedosto, josta kartta otetaan (kuva tai KMZ). */
+  map?: ClassifiedFile;
+  world?: ClassifiedFile;
+  json?: ClassifiedFile;
+  /** Tiedostot, joita ei käytetä, ja syy. */
+  ignored: { file: ClassifiedFile; reason: string }[];
+}
+
+/** Päättää, mitä pudotetuista tiedostoista käytetään. Isoin kuva valitaan kartaksi. */
+export function planImport(fileList: File[]): ImportPlan {
+  const files = fileList.map(classify);
+  const images = files.filter((f) => f.role === 'image').sort((a, b) => b.file.size - a.file.size);
+  const kmz = files.find((f) => f.role === 'kmz');
+  const map = images[0] ?? kmz;
+  const plan: ImportPlan = { files, map, ignored: [] };
+  if (map && map.role === 'image') {
+    plan.world = bestMatch(map.base, files.filter((f) => f.role === 'world'));
+    plan.json = bestMatch(map.base, files.filter((f) => f.role === 'json'));
+  }
+  for (const f of files) {
+    if (f === plan.map || f === plan.world || f === plan.json) continue;
+    let reason = 'Tiedostomuotoa ei tunnisteta';
+    if (f.role === 'later') reason = laterText(f.ext);
+    else if (f.role === 'image' || f.role === 'kmz') reason = 'Vain yksi kartta kerrallaan';
+    else if (f.role === 'world' || f.role === 'json') reason = 'Kuuluu toiseen karttaan';
+    plan.ignored.push({ file: f, reason });
+  }
+  return plan;
+}
+
+function laterText(ext: string): string {
+  return (
+    {
+      pdf: 'PDF-kartat tulevat seuraavassa vaiheessa',
+      ocd: 'OCAD-tiedostoja ei tueta',
+      ppen: 'Purple Pen -radat tuodaan myöhemmässä vaiheessa',
+      gpx: 'GPX-reitit tulevat myöhemmässä vaiheessa',
+      xml: 'IOF XML -radat tulevat myöhemmässä vaiheessa',
+    }[ext] ?? 'Ei vielä tuettu'
+  );
+}
+
+export type Measure = (blob: Blob) => Promise<{ width: number; height: number; url: string }>;
+
+/** Selaimessa kuvan koko luetaan purkamalla kuva. */
+export const measureImage: Measure = (blob) =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight, url });
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Kuvaa ei voitu avata'));
+    };
+    img.src = url;
+  });
+
+export async function loadMap(plan: ImportPlan, measure: Measure = measureImage): Promise<LoadedMap> {
+  const src = plan.map;
+  if (!src) throw new Error('Valitse karttakuva (JPG, PNG) tai KMZ-tiedosto.');
+
+  if (src.role === 'kmz') {
+    const kmz = await readKmz(src.file);
+    if (!kmz) throw new Error('KMZ-tiedostosta ei löytynyt karttakuvaa ja sijaintia.');
+    const m = await measure(kmz.image);
+    const affine = kmz.toAffine(m.width, m.height);
+    return {
+      name: src.base,
+      url: m.url,
+      width: m.width,
+      height: m.height,
+      bytes: kmz.image.size,
+      georef: affine ? { affine, crs: 'EPSG:4326', source: 'KMZ' } : null,
+    };
+  }
+
+  const m = await measure(src.file);
+  let georef: Georef | null = null;
+  if (plan.world) {
+    const affine = parseWorldFile(await plan.world.file.text());
+    if (affine) georef = { affine, crs: guessCrs([affine.c, affine.f]), source: plan.world.file.name };
+  }
+  if (!georef && plan.json) {
+    const cal = parseCalibrationJson(await plan.json.file.text(), m.width, m.height);
+    if (cal) georef = { affine: cal.affine, crs: cal.crs, source: `${plan.json.file.name} (${cal.kind})` };
+  }
+  return {
+    name: niceName(src.file.name),
+    url: m.url,
+    width: m.width,
+    height: m.height,
+    bytes: src.file.size,
+    georef,
+  };
+}
+
+/** "Turku-Rastit_Hirvensalo_kartta.png" → "Turku-Rastit Hirvensalo". */
+export function niceName(fileName: string): string {
+  const { base } = splitName(fileName);
+  return base.replace(/_kartta$/i, '').replace(/_/g, ' ').trim() || base;
+}

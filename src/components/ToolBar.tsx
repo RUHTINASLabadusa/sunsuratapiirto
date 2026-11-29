@@ -27,7 +27,7 @@ export function ToolBar({ state, dispatch }: Props) {
       <span className="toolbar-divider" />
       {MARKUP_TOOLS.map(button)}
       <span className="toolbar-spacer" />
-      <button className="tool" title="Tuo kartta (Ctrl+I)" disabled>
+      <button className="tool" title="Tuo kartta (Ctrl+I)" onClick={() => dispatch({ type: 'openImport' })}>
         <MapIcon />
         Kartta
       </button>

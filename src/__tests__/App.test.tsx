@@ -36,3 +36,25 @@ describe('sovelluksen runko', () => {
     expect(screen.getByTestId('map-sheet').style.transform).toContain('rotate(5deg)');
   });
 });
+
+describe('kartan tuonti', () => {
+  it('Ctrl+I ja Tuo kartta -painike avaavat tuontiikkunan, Esc sulkee', () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Tuo kartta' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tuo kartta' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Tuo kartta' })).toBeInTheDocument();
+  });
+
+  it('näyttää ohitettavat tiedostot syineen', async () => {
+    render(<App />);
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    const input = screen.getByTestId('file-input') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'rata.ppen'), new File(['x'], 'kartta.pdf')] } });
+    expect(await screen.findByText('rata.ppen')).toBeInTheDocument();
+    expect(screen.getByText(/Purple Pen/)).toBeInTheDocument();
+    expect(screen.getByText(/PDF-kartat/)).toBeInTheDocument();
+  });
+});

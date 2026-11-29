@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react';
+import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer } from './state/store';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { TopBar } from './components/TopBar';
@@ -6,6 +6,7 @@ import { ToolBar } from './components/ToolBar';
 import { MapArea } from './components/MapArea';
 import { SidePanel } from './components/SidePanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { ImportDialog } from './components/ImportDialog';
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -27,6 +28,36 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Tiedostojen raahaus mihin tahansa ikkunaan avaa tuonnin.
+  const importOpen = state.importDialog !== null;
+  useEffect(() => {
+    const isFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    const onOver = (e: DragEvent) => {
+      if (isFiles(e)) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!isFiles(e)) return;
+      e.preventDefault();
+      if (!importOpen && e.dataTransfer?.files.length) {
+        dispatch({ type: 'openImport', files: Array.from(e.dataTransfer.files) });
+      }
+    };
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [importOpen]);
+
+  // Edellisen kartan kuva vapautetaan muistista, kun uusi tuodaan.
+  const prevUrl = useRef<string | null>(null);
+  useEffect(() => {
+    const url = state.map?.url ?? null;
+    if (prevUrl.current && prevUrl.current !== url) URL.revokeObjectURL(prevUrl.current);
+    prevUrl.current = url;
+  }, [state.map]);
+
   return (
     <div className="app">
       <TopBar state={state} dispatch={dispatch} />
@@ -34,6 +65,13 @@ export function App() {
       <MapArea state={state} dispatch={dispatch} />
       <SidePanel state={state} />
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
+      {state.importDialog && (
+        <ImportDialog
+          initialFiles={state.importDialog.files}
+          onClose={() => dispatch({ type: 'closeOverlays' })}
+          onImport={(map) => dispatch({ type: 'setMap', map })}
+        />
+      )}
     </div>
   );
 }

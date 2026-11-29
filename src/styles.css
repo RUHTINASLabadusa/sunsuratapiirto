@@ -175,3 +175,42 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .shortcut-row { display: flex; justify-content: space-between; gap: 12px; }
 .shortcut-row dd { margin: 0; color: var(--muted); text-align: right; }
 kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5px; background: var(--raised); border: 1px solid var(--border-2); white-space: nowrap; }
+
+/* Vaihe 2: kartta ja tuonti */
+.ol-target { position: absolute; inset: 0; }
+.small { font-size: 12px; }
+.muted-2 { color: var(--faint); }
+.warn { color: #ffb86b; }
+.col { display: flex; flex-direction: column; min-width: 0; }
+.col .strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn-accent { height: 36px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 600; }
+.btn-accent:not(:disabled):hover { background: #ff4f76; }
+.btn-outline.lg, .btn-accent.lg { height: 42px; border-radius: 10px; font-size: 14px; padding: 0 20px; }
+.icon-btn.ghost { background: transparent; color: var(--faint); }
+
+.import-dialog { width: min(760px, calc(100vw - 32px)); padding: 0; border-radius: 18px; display: flex; flex-direction: column; }
+.dialog-head.bordered { padding: 18px 24px; margin: 0; border-bottom: 1px solid var(--border); }
+.dialog-head.bordered h2 { font-size: 20px; font-weight: 700; }
+.dialog-body { padding: 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+.dialog-foot { display: flex; align-items: center; gap: 10px; padding: 18px 24px; border-top: 1px solid var(--border); }
+.drop-zone {
+  min-height: 170px; border: 2px dashed var(--accent); border-radius: 14px; background: rgba(246, 58, 100, 0.07);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; padding: 16px;
+  transition: background 0.15s;
+}
+.drop-zone.is-over { background: rgba(246, 58, 100, 0.18); }
+.drop-title { font-size: 16px; font-weight: 600; }
+.link-inline { border: 0; background: none; padding: 0; color: var(--accent-soft); text-decoration: underline; }
+.format-chips { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
+.format-chips span { padding: 3px 8px; border-radius: 6px; background: var(--raised-2); font-size: 11px; color: var(--muted); }
+.section-label { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.file-list { display: flex; flex-direction: column; gap: 8px; }
+.file-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; background: var(--raised); }
+.badge { padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.badge-map { background: rgba(0, 161, 77, 0.18); color: #5fd99a; }
+.badge-geo { background: rgba(0, 161, 125, 0.18); color: #4fd6b4; }
+.badge-skip { background: var(--raised-2); color: var(--faint); }
+.status-box { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 10px; background: var(--raised); border: 1px solid var(--border-2); }
+.status-box.is-ok { background: rgba(0, 161, 77, 0.12); border-color: rgba(0, 161, 77, 0.35); }
+.status-box.is-warn { background: rgba(255, 110, 62, 0.1); border-color: rgba(255, 110, 62, 0.35); }
+.status-box.is-error { background: rgba(246, 58, 100, 0.12); border-color: rgba(246, 58, 100, 0.4); color: var(--accent-soft); }
