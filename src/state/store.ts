@@ -1,6 +1,7 @@
 import { Mode, ToolId, isToolInMode } from './tools';
+import type { LoadedMap } from '../import/loadMap';
 
-export const ZOOM_MIN = 0.1;
+export const ZOOM_MIN = 0.02;
 export const ZOOM_MAX = 8;
 export const ZOOM_STEP = 1.25;
 
@@ -18,6 +19,11 @@ export interface AppState {
   /** Pohjakartan peittävyys 0–1. */
   mapOpacity: number;
   shortcutsOpen: boolean;
+  map: LoadedMap | null;
+  /** Tuontiikkuna auki; files = raahatut tiedostot, jotka ikkuna ottaa vastaan. */
+  importDialog: { files: File[] } | null;
+  /** Kasvaa aina, kun kartta pitää sovittaa näkymään (0, uusi kartta). */
+  fitRequest: number;
 }
 
 export const initialState: AppState = {
@@ -31,6 +37,9 @@ export const initialState: AppState = {
   rotation: 0,
   mapOpacity: 0.85,
   shortcutsOpen: false,
+  map: null,
+  importDialog: null,
+  fitRequest: 0,
 };
 
 export type Action =
@@ -41,12 +50,16 @@ export type Action =
   | { type: 'zoomIn' }
   | { type: 'zoomOut' }
   | { type: 'setZoom'; zoom: number }
+  | { type: 'zoomByPercent'; percent: number }
   | { type: 'rotateBy'; degrees: number }
   | { type: 'setRotation'; degrees: number }
   | { type: 'northUp' }
   | { type: 'setMapOpacity'; opacity: number }
   | { type: 'toggleShortcuts' }
-  | { type: 'closeOverlays' };
+  | { type: 'closeOverlays' }
+  | { type: 'openImport'; files?: File[] }
+  | { type: 'setMap'; map: LoadedMap }
+  | { type: 'fit' };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -78,6 +91,11 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, zoom: clamp(state.zoom * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX) };
     case 'zoomOut':
       return { ...state, zoom: clamp(state.zoom / ZOOM_STEP, ZOOM_MIN, ZOOM_MAX) };
+    case 'zoomByPercent': {
+      // Hienosäätö: yksi prosenttiyksikkö kerrallaan, pyöristettynä tasaprosenttiin.
+      const pct = Math.round(state.zoom * 100) + action.percent;
+      return { ...state, zoom: clamp(pct / 100, ZOOM_MIN, ZOOM_MAX) };
+    }
     case 'setZoom':
       return { ...state, zoom: clamp(action.zoom, ZOOM_MIN, ZOOM_MAX) };
     case 'rotateBy':
@@ -91,6 +109,20 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'toggleShortcuts':
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
-      return { ...state, shortcutsOpen: false };
+      return { ...state, shortcutsOpen: false, importDialog: null };
+    case 'openImport':
+      return { ...state, shortcutsOpen: false, importDialog: { files: action.files ?? [] } };
+    case 'setMap':
+      return {
+        ...state,
+        map: action.map,
+        importDialog: null,
+        projectName: state.projectName === initialState.projectName ? action.map.name : state.projectName,
+        saved: false,
+        rotation: 0,
+        fitRequest: state.fitRequest + 1,
+      };
+    case 'fit':
+      return state.map ? { ...state, fitRequest: state.fitRequest + 1 } : { ...state, zoom: 1 };
   }
 }

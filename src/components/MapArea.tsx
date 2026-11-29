@@ -3,6 +3,7 @@ import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
 import { angleFrom, dragRotation, wheelRotation } from '../state/rotate';
 import { MapIcon } from './icons';
+import { MapView } from './MapView';
 
 interface Props {
   state: AppState;
@@ -18,6 +19,8 @@ export function MapArea({ state, dispatch }: Props) {
   const drag = useRef<{ id: number; cx: number; cy: number; startAngle: number; startRotation: number } | null>(null);
   const rotationRef = useRef(state.rotation);
   rotationRef.current = state.rotation;
+  const hasMapRef = useRef(false);
+  hasMapRef.current = state.map !== null;
 
   // Rulla zoomaa, Alt+rulla kiertää. Kuuntelija ei saa olla passiivinen, jotta selaimen oma vieritys estyy.
   useEffect(() => {
@@ -25,11 +28,19 @@ export function MapArea({ state, dispatch }: Props) {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
-      e.preventDefault();
-      if (e.altKey) {
+      if (e.ctrlKey && !e.altKey) {
+        // Ctrl+rulla hienosäätää zoomia prosentin kerrallaan (estää samalla Chromen oman sivuzoomin).
+        e.preventDefault();
+        if (e.deltaY !== 0) dispatch({ type: 'zoomByPercent', percent: e.deltaY < 0 ? 1 : -1 });
+      } else if (e.altKey) {
+        e.preventDefault();
         const step = wheelRotation(e.deltaY);
         if (step) dispatch({ type: 'rotateBy', degrees: step });
+      } else if (hasMapRef.current) {
+        // Kartan ollessa auki OpenLayers zoomaa kohti hiiren osoitinta.
+        return;
       } else if (e.deltaY !== 0) {
+        e.preventDefault();
         dispatch({ type: e.deltaY < 0 ? 'zoomIn' : 'zoomOut' });
       }
     };
@@ -74,6 +85,10 @@ export function MapArea({ state, dispatch }: Props) {
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
+      {state.map ? (
+        <MapView state={state} dispatch={dispatch} />
+      ) : (
+        <>
       <div
         className="map-sheet"
         data-testid="map-sheet"
@@ -88,21 +103,23 @@ export function MapArea({ state, dispatch }: Props) {
       <div className="empty-card">
         <span className="empty-icon"><MapIcon /></span>
         <h1>Tuo kartta aloittaaksesi</h1>
-        <p>Kuva, PDF tai KMZ. Georeferointitiedostot (pgw, json) voi lisätä samalla kertaa.</p>
-        <button className="btn-primary" disabled title="Tulossa seuraavassa vaiheessa">
+        <p>Karttakuva (JPG, PNG) tai KMZ. Kohdistustiedostot (pgw, jgw, json) voi lisätä samalla kertaa.</p>
+        <button className="btn-accent" onClick={() => dispatch({ type: 'openImport' })} title="Tuo kartta (Ctrl+I)">
           Tuo kartta
         </button>
-        <span className="empty-hint">Paina ? nähdäksesi pikanäppäimet</span>
+        <span className="empty-hint">Voit myös raahata tiedostot ikkunaan · ? näyttää pikanäppäimet</span>
       </div>
+        </>
+      )}
 
       <div className="floating-bar">
-        <button className="icon-btn" aria-label="Loitonna" onClick={() => dispatch({ type: 'zoomOut' })} disabled={state.zoom <= ZOOM_MIN}>
+        <button className="icon-btn" aria-label="Loitonna" title="Loitonna (Ctrl: 1 %)" onClick={(e) => dispatch(e.ctrlKey ? { type: 'zoomByPercent', percent: -1 } : { type: 'zoomOut' })} disabled={state.zoom <= ZOOM_MIN}>
           −
         </button>
-        <button className="zoom-value" title="Sovita (0)" onClick={() => dispatch({ type: 'setZoom', zoom: 1 })}>
+        <button className="zoom-value" title="Sovita kartta näkymään (0)" onClick={() => dispatch({ type: 'fit' })}>
           {pct} %
         </button>
-        <button className="icon-btn" aria-label="Lähennä" onClick={() => dispatch({ type: 'zoomIn' })} disabled={state.zoom >= ZOOM_MAX}>
+        <button className="icon-btn" aria-label="Lähennä" title="Lähennä (Ctrl: 1 %)" onClick={(e) => dispatch(e.ctrlKey ? { type: 'zoomByPercent', percent: 1 } : { type: 'zoomIn' })} disabled={state.zoom >= ZOOM_MAX}>
           +
         </button>
         <span className="bar-divider" />

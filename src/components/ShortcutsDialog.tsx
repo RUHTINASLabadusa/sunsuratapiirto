@@ -35,6 +35,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
     title: 'Kartta',
     rows: [
       ['Rulla', 'Zoomaa'],
+      ['Ctrl + rulla', 'Zoomaa 1 %'],
+      ['Ctrl + klikkaus − / +', 'Zoomaa 1 %'],
       ['Välilyönti + veto', 'Siirrä'],
       ['0', 'Sovita'],
       ['Q / E', 'Kierrä 5° (Shift 45°)'],
