@@ -12,7 +12,14 @@ import { Fill, Style } from 'ol/style';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults';
 import MouseWheelZoom from 'ol/interaction/MouseWheelZoom';
 import type MapBrowserEvent from 'ol/MapBrowserEvent';
+import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
+import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
+import { olToPixel } from '../geo/pixel';
+import { metersPerPixel } from '../geo/georef';
+import { pxPerMm } from '../model/geometry';
+import { activeCourse, addControl, moveControl, setFinish, setLegBends, setStart } from '../model/project';
+import type { AppState as S } from '../state/store';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
 
@@ -34,6 +41,12 @@ export function MapView({ state, dispatch }: Props) {
   const zoomRef = useRef(state.zoom);
   zoomRef.current = state.zoom;
   const map = state.map;
+  const course = useRef(createCourseLayer());
+  const stateRef = useRef<S>(state);
+  stateRef.current = state;
+  const ppm = map ? pxPerMm(state.project, map.georef ? metersPerPixel(map.georef, map.width, map.height) : null) : 1;
+  const ppmRef = useRef(ppm);
+  ppmRef.current = ppm;
 
   // Kartta luodaan kerran.
   useEffect(() => {
@@ -58,10 +71,144 @@ export function MapView({ state, dispatch }: Props) {
       ]),
     });
     olMap.current = m;
+
+    const hitAt = (pixel: number[]): HitInfo | undefined => {
+      let found: HitInfo | undefined;
+      m.forEachFeatureAtPixel(
+        pixel,
+        (f) => {
+          const h = f.get('hit') as HitInfo | undefined;
+          if (!h) return undefined;
+          // Rastit ja kulmapisteet ennen viivoja.
+          if (!found || (found.role === 'leg' && h.role !== 'leg')) found = h;
+          return h.role === 'leg' ? undefined : true;
+        },
+        { hitTolerance: 6, layerFilter: (l) => l === course.current.layer },
+      );
+      return found;
+    };
+    const toPx = (coord: number[]) => {
+      const h = stateRef.current.map?.height ?? 0;
+      return olToPixel(coord, h);
+    };
+
+    // Vetäminen: rastin tai kulmapisteen siirto.
+    let dragging: HitInfo | null = null;
+    const drag = new PointerInteraction({
+      handleDownEvent: (e) => {
+        const st = stateRef.current;
+        if (st.mode !== 'rata' || (e.originalEvent as PointerEvent).button !== 0) return false;
+        const h = hitAt(e.pixel);
+        if (!h || !h.active || (h.role !== 'control' && h.role !== 'bend')) return false;
+        dragging = h;
+        dispatch({ type: 'beginGesture' });
+        return true;
+      },
+      handleDragEvent: (e) => {
+        const st = stateRef.current;
+        if (!dragging) return;
+        const pos = toPx(e.coordinate);
+        if (dragging.role === 'control' && dragging.controlId) {
+          dispatch({ type: 'edit', project: moveControl(st.project, dragging.controlId, pos), selection: { kind: 'control', id: dragging.controlId }, history: false });
+        } else if (dragging.role === 'bend' && dragging.courseId && dragging.key !== undefined && dragging.bendIndex !== undefined) {
+          const c = st.project.courses.find((x) => x.id === dragging!.courseId);
+          const bends = [...(c?.legs[dragging.key]?.bends ?? [])];
+          bends[dragging.bendIndex] = pos;
+          dispatch({
+            type: 'edit',
+            project: setLegBends(st.project, dragging.courseId, dragging.key, bends),
+            selection: { kind: 'bend', courseId: dragging.courseId, key: dragging.key, index: dragging.bendIndex },
+            history: false,
+          });
+        }
+      },
+      handleUpEvent: () => {
+        dragging = null;
+        dispatch({ type: 'endGesture' });
+        return false;
+      },
+    });
+    m.addInteraction(drag);
+
+    // Klikkaus: piirtotyökalut ja valinta.
+    m.on('click', (e) => {
+      const st = stateRef.current;
+      if (st.mode !== 'rata' || !st.map) return;
+      const pos = toPx(e.coordinate);
+      const h = hitAt(e.pixel);
+      const alt = (e.originalEvent as MouseEvent).altKey;
+      const p = st.project;
+      const sel = st.selection;
+
+      // Alt+klikkaus rastiväliin lisää kulmapisteen kaikilla työkaluilla.
+      if (alt && h?.role === 'leg' && h.active && h.courseId && h.key) {
+        const c = p.courses.find((x) => x.id === h.courseId)!;
+        const [fromId, toId] = h.key.split('>');
+        const bends = c.legs[h.key]?.bends ?? [];
+        const path = [p.controls[fromId].pos, ...bends, p.controls[toId].pos];
+        const near = nearestSegment(path, pos);
+        const next = [...bends];
+        next.splice(near.segment, 0, near.point);
+        dispatch({ type: 'edit', project: setLegBends(p, c.id, h.key, next), selection: { kind: 'bend', courseId: c.id, key: h.key, index: near.segment } });
+        return;
+      }
+
+      switch (st.tool) {
+        case 'lahto': {
+          const r = setStart(p, pos);
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+          return;
+        }
+        case 'maali': {
+          const r = setFinish(p, pos);
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+          return;
+        }
+        case 'rasti': {
+          const active = activeCourse(p);
+          if (h?.role === 'control' && h.active) {
+            // Oman radan rastin klikkaus valitsee sen, jolloin seuraava rasti tulee sen jälkeen.
+            dispatch({ type: 'select', selection: { kind: 'control', id: h.controlId! } });
+            return;
+          }
+          const afterId = sel?.kind === 'control' && active?.controlIds.includes(sel.id) ? sel.id : null;
+          const reuse = h?.role === 'control' && !h.active && p.controls[h.controlId!]?.kind === 'control' ? h.controlId : undefined;
+          const r = addControl(p, reuse ? p.controls[reuse].pos : pos, { afterId, existingId: reuse });
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+          return;
+        }
+        case 'valitse': {
+          if (!h) dispatch({ type: 'select', selection: null });
+          else if (h.role === 'control') {
+            // Toisen radan rastin klikkaus vaihtaa aktiivisen radan.
+            const project = !h.active && h.courseId ? { ...p, activeCourseId: h.courseId } : p;
+            dispatch(project === p ? { type: 'select', selection: { kind: 'control', id: h.controlId! } } : { type: 'edit', project, selection: { kind: 'control', id: h.controlId! }, history: false });
+          } else if (h.role === 'leg' && h.active) dispatch({ type: 'select', selection: { kind: 'leg', courseId: h.courseId!, key: h.key! } });
+          else if (h.role === 'bend') dispatch({ type: 'select', selection: { kind: 'bend', courseId: h.courseId!, key: h.key!, index: h.bendIndex! } });
+          return;
+        }
+        default:
+          return;
+      }
+    });
+
+    // Osoitin kertoo, mitä voi tarttua.
+    m.on('pointermove', (e) => {
+      if (e.dragging) return;
+      const st = stateRef.current;
+      const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
+      const el = m.getTargetElement();
+      if (!el) return;
+      if (h && h.active && (h.role === 'control' || h.role === 'bend')) el.style.cursor = 'move';
+      else if (h) el.style.cursor = 'pointer';
+      else el.style.cursor = st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool) ? 'crosshair' : '';
+    });
+
     return () => {
       m.setTarget(undefined);
       olMap.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Uusi kartta: oma pikseliprojektio, valkoinen paperi ja karttakuva.
@@ -79,7 +226,7 @@ export function MapView({ state, dispatch }: Props) {
       opacity: state.mapOpacity,
     });
     imageLayer.current = image;
-    m.setLayers([paper, image]);
+    m.setLayers([paper, image, course.current.layer]);
     const view = new View({
       projection,
       center: [map.width / 2, map.height / 2],
@@ -121,6 +268,22 @@ export function MapView({ state, dispatch }: Props) {
   useEffect(() => {
     imageLayer.current?.setOpacity(state.mapOpacity);
   }, [state.mapOpacity, map]);
+
+  // Radat kartalle aina, kun ne tai valinta muuttuvat.
+  useEffect(() => {
+    if (!map) return;
+    const src = course.current.source;
+    src.clear(true);
+    src.addFeatures(
+      buildCourseFeatures({
+        project: state.project,
+        selection: state.selection,
+        ppm,
+        height: map.height,
+        showOtherControls: state.mode === 'rata' && state.tool === 'rasti',
+      }),
+    );
+  }, [state.project, state.selection, state.tool, state.mode, map, ppm]);
 
   useEffect(() => {
     const m = olMap.current;

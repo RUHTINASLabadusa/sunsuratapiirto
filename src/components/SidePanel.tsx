@@ -1,15 +1,29 @@
+import { useState } from 'react';
 import type { Action, AppState } from '../state/store';
 import { metersPerPixel } from '../geo/georef';
 import { CRS_LABEL } from '../geo/crs';
 import { formatNumber } from '../format';
 import { toolsForMode } from '../state/tools';
+import {
+  IOF_PURPLE,
+  activeCourse,
+  addCourse,
+  controlNumber,
+  removeCourse,
+  removeFromCourse,
+  setControlCode,
+  setLegBends,
+  updateCourseProps,
+  type ProjectData,
+} from '../model/project';
+import { courseLengthPx, legLengthPx } from '../model/length';
 
 const TOOL_HINTS: Record<string, string> = {
-  valitse: 'Klikkaa kohdetta kartalla valitaksesi sen.',
-  lahto: 'Klikkaa kartalle lähtökolmion paikka.',
-  rasti: 'Klikkaa kartalle seuraavan rastin paikka.',
+  valitse: 'Klikkaa rastia tai rastiväliä valitaksesi sen. Rasteja ja kulmapisteitä voi siirtää vetämällä.',
+  lahto: 'Klikkaa kartalle lähtökolmion paikka. Kolmio osoittaa ensimmäiseen rastiin.',
+  rasti: 'Klikkaa kartalle seuraavan rastin paikka. Jos rasti on valittuna, uusi tulee sen jälkeen. Himmeät rastit ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   maali: 'Klikkaa kartalle maalin paikka.',
-  hajonta: 'Valitse rasti, josta hajonta alkaa.',
+  hajonta: 'Hajonnat tulevat seuraavassa vaiheessa.',
   reitti: 'Merkitse reitinvalinnan pisteet kartalle. Enter päättää reitin.',
   gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
   teksti: 'Klikkaa kartalle tekstin paikka.',
@@ -17,23 +31,88 @@ const TOOL_HINTS: Record<string, string> = {
   korostus: 'Klikkaa kartalle korostusympyrän keskipiste.',
 };
 
-export function SidePanel({ state, dispatch }: { state: AppState; dispatch: (a: Action) => void }) {
+export const COURSE_COLORS = [IOF_PURPLE, '#F63A64', '#EC058B', '#FF6E3E', '#00A14D', '#00A17D', '#3D5AFE', '#1FA9E8', '#140B0E'];
+const SCALES = [4000, 5000, 7500, 10000, 15000];
+
+interface Props {
+  state: AppState;
+  dispatch: (a: Action) => void;
+}
+
+export function SidePanel({ state, dispatch }: Props) {
   const tool = toolsForMode(state.mode).find((t) => t.id === state.tool);
+  const p = state.project;
+  const map = state.map;
+  const mpp = map?.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
+  const edit = (project: ProjectData, history = true) => dispatch({ type: 'edit', project, history });
+  const [renaming, setRenaming] = useState<string | null>(null);
+
+  const km = (px: number) => (mpp ? `${formatNumber((px * mpp) / 1000, 1)} km` : null);
+
   return (
     <aside className="side-panel" aria-label="Ominaisuudet">
       {state.mode === 'rata' ? (
         <section className="panel-section">
           <div className="section-head">
             <h2>Radat</h2>
-            <button className="link-btn" disabled>+ Uusi rata</button>
+            <button className="link-btn" disabled={!map} onClick={() => edit(addCourse(p))}>
+              + Uusi rata
+            </button>
           </div>
           <div className="course-row is-dashed">
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-              <circle cx="6" cy="6" r="4.5" fill="none" stroke="#A62C91" strokeWidth="1.6" />
+              <circle cx="6" cy="6" r="4.5" fill="none" stroke={IOF_PURPLE} strokeWidth="1.6" />
             </svg>
-            <span className="muted grow">Kaikki rastit · 0</span>
+            <span className="muted grow">Kaikki rastit · {Object.values(p.controls).filter((c) => c.kind === 'control').length}</span>
           </div>
-          <p className="empty-text">{state.map ? 'Ei vielä ratoja. Ratojen piirto tulee seuraavissa vaiheissa.' : 'Ei vielä ratoja. Tuo ensin kartta.'}</p>
+          {p.courses.map((c) => {
+            const isActive = c.id === p.activeCourseId;
+            const len = km(courseLengthPx(p, c));
+            return (
+              <div
+                key={c.id}
+                className={`course-row ${isActive ? 'is-active' : ''}`}
+                onClick={() => !isActive && edit({ ...p, activeCourseId: c.id }, false)}
+                data-testid="course-row"
+              >
+                <span className="course-dot" style={{ background: c.color }} />
+                {renaming === c.id ? (
+                  <input
+                    className="inline-input grow"
+                    autoFocus
+                    defaultValue={c.name}
+                    aria-label="Radan nimi"
+                    onBlur={(e) => {
+                      edit(updateCourseProps(p, c.id, { name: e.target.value.trim() || c.name }));
+                      setRenaming(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                      if (e.key === 'Escape') setRenaming(null);
+                    }}
+                  />
+                ) : (
+                  <span className={`grow ${isActive ? 'strong' : 'muted'}`} onDoubleClick={() => setRenaming(c.id)} title="Kaksoisklikkaa nimetäksesi">
+                    {c.name}
+                    {len ? ` · ${len}` : ''}
+                  </span>
+                )}
+                <button
+                  className="eye-btn"
+                  aria-label={c.visible ? 'Piilota rata' : 'Näytä rata'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    edit(updateCourseProps(p, c.id, { visible: !c.visible }), false);
+                  }}
+                >
+                  {c.visible ? <EyeOpen /> : <EyeClosed />}
+                </button>
+              </div>
+            );
+          })}
+          {p.courses.length === 0 && (
+            <p className="empty-text">{map ? 'Ei vielä ratoja. Valitse Lähtö (S) tai Rasti (C) ja klikkaa kartalle, niin rata syntyy.' : 'Ei vielä ratoja. Tuo ensin kartta.'}</p>
+          )}
         </section>
       ) : (
         <section className="panel-section">
@@ -44,36 +123,219 @@ export function SidePanel({ state, dispatch }: { state: AppState; dispatch: (a: 
         </section>
       )}
 
-      {state.map && (
+      {state.mode === 'rata' && map && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
+
+      {state.mode === 'rata' && map && (
+        <section className="panel-section">
+          <div className="section-head">
+            <h2>Työkalu</h2>
+            <span className="strong">{tool?.label}</span>
+          </div>
+          <p className="empty-text">{TOOL_HINTS[state.tool]}</p>
+        </section>
+      )}
+
+      {map && (
         <section className="panel-section">
           <div className="section-head">
             <h2>Kartta</h2>
           </div>
-          <span className="strong">{state.map.name}</span>
+          <span className="strong">{map.name}</span>
           <span className="muted small">
-            {formatNumber(state.map.width)} × {formatNumber(state.map.height)} px
+            {formatNumber(map.width)} × {formatNumber(map.height)} px
           </span>
-          {state.map.georef ? (
+          {map.georef && mpp ? (
             <span className="muted small">
-              {CRS_LABEL[state.map.georef.crs]} · 1 px ≈{' '}
-              {formatNumber(metersPerPixel(state.map.georef, state.map.width, state.map.height), 2)} m
+              {CRS_LABEL[map.georef.crs]} · 1 px ≈ {formatNumber(mpp, 2)} m
             </span>
           ) : (
             <span className="warn small">Ei kohdistusta, joten pituuksia ei voi laskea</span>
           )}
-          <button className={state.map.georef ? 'chip-btn' : 'btn-accent'} onClick={() => dispatch({ type: 'openGeoref' })}>
-            {state.map.georef ? 'Muuta kohdistusta' : 'Kohdista pistepareilla'}
+          <label className="prop-row">
+            <span className="prop-label">Mittakaava</span>
+            <select
+              className="select"
+              value={p.mapScale}
+              onChange={(e) => edit({ ...p, mapScale: Number(e.target.value) })}
+              aria-label="Kartan mittakaava"
+            >
+              {[...new Set([...SCALES, p.mapScale])].sort((a, b) => a - b).map((s) => (
+                <option key={s} value={s}>
+                  1:{formatNumber(s)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="prop-row">
+            <span className="prop-label">Symbolien koko</span>
+            <input
+              type="range"
+              className="range grow"
+              min={40}
+              max={250}
+              value={Math.round(p.symbolScale * 100)}
+              style={{ ['--fill' as string]: `${((p.symbolScale * 100 - 40) / 210) * 100}%` }}
+              onChange={(e) => edit({ ...p, symbolScale: Number(e.target.value) / 100 }, false)}
+              aria-label="Symbolien koko"
+            />
+            <span className="prop-value">{Math.round(p.symbolScale * 100)} %</span>
+          </label>
+          <button className={map.georef ? 'chip-btn' : 'btn-accent'} onClick={() => dispatch({ type: 'openGeoref' })}>
+            {map.georef ? 'Muuta kohdistusta' : 'Kohdista pistepareilla'}
           </button>
         </section>
       )}
 
-      <section className="panel-section">
-        <div className="section-head">
-          <h2>Valittu</h2>
-          <span className="strong">{tool ? `${tool.label}-työkalu` : ''}</span>
-        </div>
-        <p className="empty-text">{TOOL_HINTS[state.tool]}</p>
-      </section>
+      {!map && (
+        <section className="panel-section">
+          <div className="section-head">
+            <h2>Työkalu</h2>
+            <span className="strong">{tool?.label}</span>
+          </div>
+          <p className="empty-text">{TOOL_HINTS[state.tool]}</p>
+        </section>
+      )}
     </aside>
   );
 }
+
+function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number) => string | null; mpp: number | null }) {
+  const p = state.project;
+  const sel = state.selection;
+  const course = activeCourse(p);
+  const edit = (project: ProjectData, selection?: AppState['selection']) => dispatch({ type: 'edit', project, selection });
+  if (!course) return null;
+
+  if (sel?.kind === 'control' && p.controls[sel.id]) {
+    const c = p.controls[sel.id];
+    const idx = course.controlIds.indexOf(c.id);
+    const n = idx >= 0 ? controlNumber(p, course, idx) : null;
+    const title = c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${n ?? ''}`;
+    return (
+      <section className="panel-section">
+        <div className="section-head">
+          <h2>Valittu</h2>
+          <span className="strong">{title}</span>
+        </div>
+        <label className="prop-row">
+          <span className="prop-label">Rastikoodi</span>
+          <input
+            key={c.id}
+            className="text-input grow"
+            defaultValue={c.code}
+            aria-label="Rastikoodi"
+            onBlur={(e) => e.target.value.trim() && e.target.value !== c.code && edit(setControlCode(p, c.id, e.target.value.trim()))}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+        </label>
+        <span className="muted small">
+          {p.courses.filter((x) => x.controlIds.includes(c.id)).length > 1
+            ? `Käytössä ${p.courses.filter((x) => x.controlIds.includes(c.id)).length} radalla`
+            : 'Vain tällä radalla'}
+        </span>
+        <button className="chip-btn" onClick={() => edit(removeFromCourse(p, c.id), null)}>
+          Poista radalta (Delete)
+        </button>
+      </section>
+    );
+  }
+
+  if ((sel?.kind === 'leg' || sel?.kind === 'bend') && sel.courseId === course.id) {
+    const [fromId, toId] = sel.key.split('>');
+    const fi = course.controlIds.indexOf(fromId);
+    const ti = course.controlIds.indexOf(toId);
+    if (fi < 0 || ti < 0) return null;
+    const label = (i: number) => {
+      const c = p.controls[course.controlIds[i]];
+      return c.kind === 'start' ? 'L' : c.kind === 'finish' ? 'M' : String(controlNumber(p, course, i));
+    };
+    const bends = course.legs[sel.key]?.bends ?? [];
+    const len = legLengthPx(p, course, fromId, toId);
+    return (
+      <section className="panel-section">
+        <div className="section-head">
+          <h2>Valittu</h2>
+          <span className="strong">
+            Rastiväli {label(fi)}–{label(ti)}
+          </span>
+        </div>
+        {mpp && <span className="muted small">Pituus {formatNumber(len * mpp)} m (kulmapisteiden kautta)</span>}
+        {!mpp && km(len) === null && <span className="muted small">Pituus näkyy, kun kartta on kohdistettu</span>}
+        <div className="prop-row">
+          <span className="prop-label">Kulmapisteet</span>
+          <span className="grow">{bends.length}</span>
+          {bends.length > 0 && (
+            <button className="chip-btn" onClick={() => edit(setLegBends(p, course.id, sel.key, []), { kind: 'leg', courseId: course.id, key: sel.key })}>
+              Poista kaikki
+            </button>
+          )}
+        </div>
+        <span className="muted small">Lisää kulmapiste Alt+klikkaamalla viivaa. Siirrä vetämällä, poista Deletellä.</span>
+      </section>
+    );
+  }
+
+  // Ei valintaa: aktiivisen radan asetukset.
+  return (
+    <section className="panel-section">
+      <div className="section-head">
+        <h2>Rata</h2>
+        <span className="strong">{course.name}</span>
+      </div>
+      <div className="prop-row">
+        <span className="prop-label">Väri</span>
+        <div className="swatches">
+          {COURSE_COLORS.map((col) => (
+            <button
+              key={col}
+              className={`swatch ${course.color.toLowerCase() === col.toLowerCase() ? 'is-active' : ''}`}
+              style={{ background: col }}
+              aria-label={`Väri ${col}`}
+              onClick={() => edit(updateCourseProps(p, course.id, { color: col }))}
+            />
+          ))}
+        </div>
+      </div>
+      <label className="prop-row">
+        <span className="prop-label">Hex</span>
+        <input
+          key={course.id + course.color}
+          className="text-input mono grow"
+          defaultValue={course.color.toUpperCase()}
+          aria-label="Radan väri hex-koodina"
+          onBlur={(e) => /^#[0-9a-f]{6}$/i.test(e.target.value.trim()) && edit(updateCourseProps(p, course.id, { color: e.target.value.trim() }))}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      </label>
+      <label className="prop-row">
+        <span className="prop-label">Paksuus</span>
+        <input
+          type="range"
+          className="range grow"
+          min={15}
+          max={100}
+          value={Math.round(course.lineWidthMm * 100)}
+          style={{ ['--fill' as string]: `${((course.lineWidthMm * 100 - 15) / 85) * 100}%` }}
+          onChange={(e) => dispatch({ type: 'edit', project: updateCourseProps(p, course.id, { lineWidthMm: Number(e.target.value) / 100 }), history: false })}
+          aria-label="Viivan paksuus"
+        />
+        <span className="prop-value">{formatNumber(course.lineWidthMm, 2)} mm</span>
+      </label>
+      <button className="chip-btn danger" onClick={() => edit(removeCourse(p, course.id), null)}>
+        Poista rata
+      </button>
+    </section>
+  );
+}
+
+const EyeOpen = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5EFF1" strokeWidth="2" aria-hidden="true">
+    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+const EyeClosed = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7D6F74" strokeWidth="2" aria-hidden="true">
+    <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6" />
+  </svg>
+);

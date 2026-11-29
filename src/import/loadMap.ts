@@ -12,6 +12,8 @@ export interface LoadedMap {
   height: number;
   bytes: number;
   georef: Georef | null;
+  /** Kartan mittakaava, jos se saatiin kalibrointitiedostosta. */
+  mapScale?: number;
 }
 
 export interface ImportPlan {
@@ -94,6 +96,11 @@ export async function loadMap(plan: ImportPlan, measure: Measure = measureImage)
 
   const m = await measure(src.file);
   let georef: Georef | null = null;
+  let mapScale: number | undefined;
+  if (plan.json) {
+    const cal = parseCalibrationJson(await plan.json.file.text(), m.width, m.height);
+    mapScale = cal?.mapScale;
+  }
   if (plan.world) {
     const affine = parseWorldFile(await plan.world.file.text());
     if (affine) georef = { affine, crs: guessCrs([affine.c, affine.f]), source: plan.world.file.name };
@@ -109,6 +116,7 @@ export async function loadMap(plan: ImportPlan, measure: Measure = measureImage)
     height: m.height,
     bytes: src.file.size,
     georef,
+    mapScale,
   };
 }
 

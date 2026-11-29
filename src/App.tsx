@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react';
-import { initialState, reducer } from './state/store';
+import { initialState, reducer, type AppState } from './state/store';
+import { removeFromCourse, setLegBends } from './model/project';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
@@ -13,6 +14,8 @@ export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const georefOpenRef = useRef(false);
   georefOpenRef.current = state.georefOpen;
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -24,6 +27,22 @@ export function App() {
       if (isTypingTarget(e.target)) return;
       // Kohdistusnäkymässä karttanäkymän pikanäppäimet eivät ole käytössä.
       if (georefOpenRef.current) return;
+      // Delete ja Backspace poistavat valitun kohteen.
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
+        const st = stateRef.current;
+        const sel = st.selection;
+        if (!sel) return;
+        e.preventDefault();
+        if (sel.kind === 'control') {
+          dispatch({ type: 'edit', project: removeFromCourse(st.project, sel.id), selection: null });
+        } else {
+          const c = st.project.courses.find((x) => x.id === sel.courseId);
+          const bends = c?.legs[sel.key]?.bends ?? [];
+          const next = sel.kind === 'bend' ? bends.filter((_, i) => i !== sel.index) : [];
+          dispatch({ type: 'edit', project: setLegBends(st.project, sel.courseId, sel.key, next), selection: null });
+        }
+        return;
+      }
       const action = actionForKey(e);
       if (!action) return;
       e.preventDefault();
