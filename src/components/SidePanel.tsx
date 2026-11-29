@@ -1,4 +1,4 @@
-import type { AppState } from '../state/store';
+import type { Action, AppState } from '../state/store';
 import { metersPerPixel } from '../geo/georef';
 import { CRS_LABEL } from '../geo/crs';
 import { formatNumber } from '../format';
@@ -17,7 +17,7 @@ const TOOL_HINTS: Record<string, string> = {
   korostus: 'Klikkaa kartalle korostusympyrän keskipiste.',
 };
 
-export function SidePanel({ state }: { state: AppState }) {
+export function SidePanel({ state, dispatch }: { state: AppState; dispatch: (a: Action) => void }) {
   const tool = toolsForMode(state.mode).find((t) => t.id === state.tool);
   return (
     <aside className="side-panel" aria-label="Ominaisuudet">
@@ -59,8 +59,11 @@ export function SidePanel({ state }: { state: AppState }) {
               {formatNumber(metersPerPixel(state.map.georef, state.map.width, state.map.height), 2)} m
             </span>
           ) : (
-            <span className="warn small">Ei kohdistusta</span>
+            <span className="warn small">Ei kohdistusta, joten pituuksia ei voi laskea</span>
           )}
+          <button className={state.map.georef ? 'chip-btn' : 'btn-accent'} onClick={() => dispatch({ type: 'openGeoref' })}>
+            {state.map.georef ? 'Muuta kohdistusta' : 'Kohdista pistepareilla'}
+          </button>
         </section>
       )}
 

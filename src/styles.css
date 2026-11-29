@@ -214,3 +214,26 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .status-box.is-ok { background: rgba(0, 161, 77, 0.12); border-color: rgba(0, 161, 77, 0.35); }
 .status-box.is-warn { background: rgba(255, 110, 62, 0.1); border-color: rgba(255, 110, 62, 0.35); }
 .status-box.is-error { background: rgba(246, 58, 100, 0.12); border-color: rgba(246, 58, 100, 0.4); color: var(--accent-soft); }
+
+/* Pisteparikohdistus */
+.georef { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--canvas); }
+.georef-head { height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 16px; background: var(--black); border-bottom: 1px solid var(--border); }
+.georef-head h1 { margin: 0; font-size: 16px; font-weight: 700; flex: 1; white-space: nowrap; }
+.georef-search { display: flex; align-items: center; gap: 8px; }
+.georef-search input, .georef-key input { height: 34px; width: 240px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 8px; background: var(--raised); }
+.georef-key { display: flex; align-items: center; gap: 12px; padding: 10px 24px; background: var(--panel); border-bottom: 1px solid var(--border); color: var(--muted); }
+.georef-key input { width: 360px; }
+.small-seg button { height: 30px; padding: 0 12px; font-size: 12px; }
+.georef-hint { height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.hint-dot { width: 26px; height: 26px; border-radius: 13px; background: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex-shrink: 0; }
+.georef-maps { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 24px; }
+.georef-pane { position: relative; border-radius: 14px; overflow: hidden; background: #fff; border: 1px solid var(--border); cursor: crosshair; }
+.georef-pane .ol-viewport { cursor: crosshair; }
+.pane-label { position: absolute; left: 12px; top: 12px; padding: 4px 10px; border-radius: 6px; background: var(--black); font-size: 12px; font-weight: 600; pointer-events: none; }
+.pane-prompt { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: var(--black); color: var(--text); font-size: 12px; pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+.georef-foot { height: 72px; flex-shrink: 0; display: flex; align-items: center; gap: 16px; padding: 0 24px; background: var(--black); border-top: 1px solid var(--border); }
+.pair-chips { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; max-width: 55%; }
+.pair-chip { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: var(--raised); white-space: nowrap; }
+.pair-chip.is-pending { background: transparent; border: 1px dashed #4a3d42; color: var(--faint); }
+.pair-chip .dot { width: 10px; height: 10px; border-radius: 5px; }
+.ok-text { color: #5fd99a; }

@@ -136,7 +136,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
           {plan.map && <GeorefStatus preview={preview} />}
         </div>
         <div className="dialog-foot">
-          <span className="grow muted-2">Ei kohdistustiedostoja? Kohdistus pistepareilla tulee seuraavassa vaiheessa.</span>
+          <span className="grow muted-2">Ei kohdistustiedostoja? Kartan voi kohdistaa pistepareilla tuonnin jälkeen.</span>
           <button className="btn-outline lg" onClick={onClose}>Peruuta</button>
           <button className="btn-accent lg" disabled={preview.status !== 'ok'} onClick={doImport}>
             Tuo kartta
@@ -165,7 +165,7 @@ function GeorefStatus({ preview }: { preview: Preview }) {
     return (
       <div className="status-box is-warn">
         <span className="strong">Ei kohdistusta</span>
-        <span className="small muted">Kartan voi tuoda ja sille voi piirtää, mutta reittien pituuksia ei voi laskea ennen kohdistusta.</span>
+        <span className="small muted">Kartan voi tuoda ja sille voi piirtää. Pituuksia varten kohdista kartta tuonnin jälkeen pistepareilla (sivupaneelin painike).</span>
       </div>
     );
   }

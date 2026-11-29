@@ -14,3 +14,13 @@ npm run build    # tuotantoversio kansioon dist/
 ```
 
 Sovellus on tehty Chromelle. Tekniikka: Vite, TypeScript ja React.
+
+### Maanmittauslaitoksen taustakartta
+
+Pisteparikohdistuksen maastokartta ja ilmakuva tarvitsevat MML:n avoimen rajapinnan API-avaimen. Lisää se tiedostoon `.env.local` (ei mene versionhallintaan):
+
+```
+VITE_MML_API_KEY=oma-avain
+```
+
+Avaimen voi myös syöttää sovelluksessa kohdistusnäkymän MML-avain-painikkeesta. Ilman avainta taustakarttana on OpenStreetMap.
