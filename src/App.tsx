@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
 import { deleteControl, removeFromCourse, setLegBends } from './model/project';
 import { removeRoute, updateRoute } from './model/routes';
+import { removeMarkup } from './model/markups';
 import { finishRoute } from './state/routeDraft';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { TopBar } from './components/TopBar';
@@ -43,7 +44,9 @@ export function App() {
         const sel = st.selection;
         if (!sel) return;
         e.preventDefault();
-        if (sel.kind === 'route') {
+        if (sel.kind === 'markup') {
+          dispatch({ type: 'edit', project: removeMarkup(st.project, sel.id), selection: null });
+        } else if (sel.kind === 'route') {
           const r = (st.project.routes ?? []).find((x) => x.id === sel.id);
           if (r && sel.vertex !== undefined && r.points.length > 2) {
             dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points: r.points.filter((_, i) => i !== sel.vertex) }), selection: { kind: 'route', id: r.id } });
