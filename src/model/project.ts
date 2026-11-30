@@ -54,6 +54,8 @@ export interface ProjectData {
   symbolScale: number;
   /** Mallireitinvalinnat. */
   routes?: import('./routes').Route[];
+  /** Teksti-, nuoli- ja korostusmerkinnät. */
+  markups?: import('./markups').Markup[];
   /** Kaikki rastit -näkymä: näytetään kaikki rastit ilman ratoja. */
   showAll?: boolean;
 }

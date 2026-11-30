@@ -15,7 +15,10 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info';
+  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle';
+  markupId?: string;
+  /** Merkinnän kahva: 0 nuolen alku, 1 nuolen kärki, 2 ympyrän säde. */
+  handle?: number;
   numberKey?: string;
   routeId?: string;
   vertexIndex?: number;
@@ -81,6 +84,27 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
           backgroundFill: new Fill({ color }),
           padding: [px * 0.25, px * 0.5, px * 0.15, px * 0.5],
           textAlign: 'center',
+          rotateWithView: false,
+        }),
+      });
+    }
+    case 'mstroke':
+      return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round' }) });
+    case 'mfill':
+      return new Style({ fill: new Fill({ color: c }) });
+    case 'mtext': {
+      const size = (feature.get('sizePx') as number) / resolution;
+      const bg = feature.get('background') as string;
+      const font = `${feature.get('bold') ? 700 : 500} ${Math.max(4, size).toFixed(1)}px ${feature.get('font') ?? 'Poppins'}, Arial, sans-serif`;
+      return new Style({
+        text: new Text({
+          text: feature.get('text') as string,
+          font,
+          fill: new Fill({ color: bg === 'box' ? `rgba(255,255,255,${opacity})` : c }),
+          stroke: bg === 'halo' ? new Stroke({ color: `rgba(255,255,255,${0.9 * opacity})`, width: Math.max(2, size * 0.18) }) : undefined,
+          backgroundFill: bg === 'box' ? new Fill({ color: c }) : undefined,
+          padding: bg === 'box' ? [size * 0.15, size * 0.35, size * 0.05, size * 0.35] : undefined,
+          rotation: ((feature.get('rotation') as number) * Math.PI) / 180,
           rotateWithView: false,
         }),
       });

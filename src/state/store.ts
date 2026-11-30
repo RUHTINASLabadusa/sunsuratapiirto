@@ -9,6 +9,7 @@ export type Selection =
   | { kind: 'leg'; courseId: string; key: string }
   | { kind: 'bend'; courseId: string; key: string; index: number }
   | { kind: 'route'; id: string; vertex?: number }
+  | { kind: 'markup'; id: string }
   | null;
 
 const HISTORY_LIMIT = 200;

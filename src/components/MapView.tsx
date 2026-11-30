@@ -16,6 +16,8 @@ import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
 import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
+import { buildMarkupFeatures } from './markupLayer';
+import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
 import { updateRoute } from '../model/routes';
 import { finishRoute } from '../state/routeDraft';
 import { olToPixel } from '../geo/pixel';
@@ -99,11 +101,31 @@ export function MapView({ state, dispatch }: Props) {
 
     // Vetäminen: rastin tai kulmapisteen siirto.
     let dragging: HitInfo | null = null;
+    let lastPos: [number, number] = [0, 0];
+    let newMarkup: { id: string; start: [number, number] } | null = null;
     const drag = new PointerInteraction({
       handleDownEvent: (e) => {
         const st = stateRef.current;
         if ((e.originalEvent as PointerEvent).button !== 0) return false;
+        if ((e.originalEvent as PointerEvent).altKey) return false;
         const h = hitAt(e.pixel);
+        // Nuoli ja korostusympyrä piirretään vetämällä.
+        if ((st.tool === 'nuoli' || st.tool === 'korostus') && st.map && h?.role !== 'mhandle') {
+          const pos = toPx(e.coordinate);
+          dispatch({ type: 'beginGesture' });
+          const r = st.tool === 'nuoli' ? addMarkup(st.project, 'arrow', pos, { end: pos }) : addMarkup(st.project, 'circle', pos, { radius: 0.5 });
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'markup', id: r.id }, history: false });
+          dragging = { role: 'mhandle', markupId: r.id, handle: st.tool === 'nuoli' ? 1 : 2, active: true };
+          newMarkup = { id: r.id, start: pos };
+          return true;
+        }
+        if (h && (h.role === 'markup' || h.role === 'mhandle')) {
+          dragging = h;
+          lastPos = toPx(e.coordinate);
+          dispatch({ type: 'beginGesture' });
+          dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
+          return true;
+        }
         if (!h || !h.active) return false;
         if (st.mode === 'rata' && h.role !== 'control' && h.role !== 'bend' && h.role !== 'number') return false;
         if (st.mode === 'reitit' && (st.routeDraft || (h.role !== 'vertex' && h.role !== 'info'))) return false;
@@ -115,6 +137,18 @@ export function MapView({ state, dispatch }: Props) {
         const st = stateRef.current;
         if (!dragging) return;
         const pos = toPx(e.coordinate);
+        if ((dragging.role === 'markup' || dragging.role === 'mhandle') && dragging.markupId) {
+          const mk = (st.project.markups ?? []).find((x) => x.id === dragging!.markupId);
+          if (!mk) return;
+          let patch: Partial<Markup>;
+          if (dragging.role === 'markup') {
+            patch = moveMarkup(mk, [pos[0] - lastPos[0], pos[1] - lastPos[1]]);
+            lastPos = pos;
+          } else if (dragging.handle === 2) patch = { radius: Math.max(1, Math.hypot(pos[0] - mk.pos[0], pos[1] - mk.pos[1])) };
+          else patch = dragging.handle === 0 ? { pos, rotation: 0, end: arrowPoints(mk)[1] } : { end: pos, rotation: 0, pos: arrowPoints(mk)[0] };
+          dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, patch), selection: { kind: 'markup', id: mk.id }, history: false });
+          return;
+        }
         if ((dragging.role === 'vertex' || dragging.role === 'info') && dragging.routeId) {
           const r = (st.project.routes ?? []).find((x) => x.id === dragging!.routeId);
           if (!r) return;
@@ -150,6 +184,18 @@ export function MapView({ state, dispatch }: Props) {
         }
       },
       handleUpEvent: () => {
+        // Pelkkä klikkaus nuoli- tai ympyrätyökalulla: oletuskokoinen merkintä.
+        if (newMarkup) {
+          const st = stateRef.current;
+          const mk = (st.project.markups ?? []).find((x) => x.id === newMarkup!.id);
+          const ppmNow = ppmRef.current;
+          if (mk?.kind === 'arrow' && mk.end && Math.hypot(mk.end[0] - mk.pos[0], mk.end[1] - mk.pos[1]) < 3 * ppmNow) {
+            dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, { end: [mk.pos[0] + 20 * ppmNow, mk.pos[1]] }), history: false });
+          } else if (mk?.kind === 'circle' && (mk.radius ?? 0) < 2 * ppmNow) {
+            dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, { radius: 8 * ppmNow }), history: false });
+          }
+          newMarkup = null;
+        }
         dragging = null;
         dispatch({ type: 'endGesture' });
         return false;
@@ -195,6 +241,23 @@ export function MapView({ state, dispatch }: Props) {
     m.on('click', (e) => {
       const st = stateRef.current;
       if (!st.map) return;
+      {
+        const pos = toPx(e.coordinate);
+        const h = hitAt(e.pixel);
+        if (st.tool === 'teksti') {
+          if (h?.role === 'markup') dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
+          else {
+            const r = addMarkup(st.project, 'text', pos);
+            dispatch({ type: 'edit', project: r.project, selection: { kind: 'markup', id: r.id } });
+          }
+          return;
+        }
+        if (st.tool === 'nuoli' || st.tool === 'korostus') return;
+        if (h?.role === 'markup' || h?.role === 'mhandle') {
+          dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
+          return;
+        }
+      }
       if (st.mode === 'reitit') {
         routeClick(st, toPx(e.coordinate), hitAt(e.pixel), (e.originalEvent as MouseEvent).altKey);
         return;
@@ -306,9 +369,9 @@ export function MapView({ state, dispatch }: Props) {
       const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
       const el = m.getTargetElement();
       if (!el) return;
-      if (h && h.active && (h.role === 'control' || h.role === 'bend' || h.role === 'number' || h.role === 'vertex' || h.role === 'info')) el.style.cursor = 'move';
+      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle'].includes(h.role)) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
-      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') ? 'crosshair' : '';
+      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
     });
 
     return () => {
@@ -404,6 +467,7 @@ export function MapView({ state, dispatch }: Props) {
         routeLeg: state.mode === 'reitit' ? state.routeLeg : null,
       }),
     );
+    src.addFeatures(buildMarkupFeatures({ project: state.project, selection: state.selection, ppm, height: map.height }));
   }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm]);
 
   useEffect(() => {

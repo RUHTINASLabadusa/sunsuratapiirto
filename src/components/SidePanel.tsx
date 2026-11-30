@@ -25,6 +25,7 @@ import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge
 import { ColorField } from './ColorField';
 import { ForkPanel } from './ForkPanel';
 import { RoutePanel } from './RoutePanel';
+import { MarkupPanel } from './MarkupPanel';
 import { EyeClosed, EyeOpen } from './icons';
 
 const TOOL_HINTS: Record<string, string> = {
@@ -35,9 +36,9 @@ const TOOL_HINTS: Record<string, string> = {
   hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
   reitti: 'Klikkaa reitin pisteet kartalle. Rastin kohdalla piste napsahtaa rastin keskelle. Enter tai kaksoisklikkaus päättää reitin.',
   gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
-  teksti: 'Klikkaa kartalle tekstin paikka.',
-  nuoli: 'Vedä kartalla nuolen alusta loppuun.',
-  korostus: 'Klikkaa kartalle korostusympyrän keskipiste.',
+  teksti: 'Klikkaa kartalle tekstin paikka ja kirjoita teksti sivupaneeliin. Olemassa olevan tekstin klikkaus valitsee sen.',
+  nuoli: 'Vedä kartalla nuolen alusta kärkeen. Pelkkä klikkaus tekee oletuspituisen nuolen.',
+  korostus: 'Vedä keskipisteestä ulospäin. Pelkkä klikkaus tekee oletuskokoisen ympyrän.',
 };
 
 export const COURSE_COLORS = [IOF_PURPLE, '#F63A64', '#EC058B', '#FF6E3E', '#00A14D', '#00A17D', '#3D5AFE', '#1FA9E8', '#140B0E'];
@@ -131,7 +132,8 @@ export function SidePanel({ state, dispatch }: Props) {
         <RoutePanel state={state} dispatch={dispatch} mpp={mpp} />
       )}
 
-      {state.mode === 'rata' && map && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
+      {map && <MarkupPanel state={state} dispatch={dispatch} />}
+      {state.mode === 'rata' && map && state.selection?.kind !== 'markup' && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
       {state.mode === 'rata' && map && <ForkPanel state={state} dispatch={dispatch} mpp={mpp} />}
 
       {state.mode === 'rata' && map && (
