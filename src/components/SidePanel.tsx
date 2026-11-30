@@ -24,6 +24,8 @@ import { courseLengthPx, legLengthPx } from '../model/length';
 import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge } from '../model/forks';
 import { ColorField } from './ColorField';
 import { ForkPanel } from './ForkPanel';
+import { RoutePanel } from './RoutePanel';
+import { EyeClosed, EyeOpen } from './icons';
 
 const TOOL_HINTS: Record<string, string> = {
   valitse: 'Klikkaa rastia tai rastiväliä valitaksesi sen. Rasteja ja kulmapisteitä voi siirtää vetämällä.',
@@ -31,7 +33,7 @@ const TOOL_HINTS: Record<string, string> = {
   rasti: 'Klikkaa kartalle seuraavan rastin paikka. Jos rasti on valittuna, uusi tulee sen jälkeen. Himmeät rastit ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   maali: 'Klikkaa kartalle maalin paikka.',
   hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
-  reitti: 'Merkitse reitinvalinnan pisteet kartalle. Enter päättää reitin.',
+  reitti: 'Klikkaa reitin pisteet kartalle. Rastin kohdalla piste napsahtaa rastin keskelle. Enter tai kaksoisklikkaus päättää reitin.',
   gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
   teksti: 'Klikkaa kartalle tekstin paikka.',
   nuoli: 'Vedä kartalla nuolen alusta loppuun.',
@@ -126,12 +128,7 @@ export function SidePanel({ state, dispatch }: Props) {
           )}
         </section>
       ) : (
-        <section className="panel-section">
-          <div className="section-head">
-            <h2>Reitinvalinnat</h2>
-          </div>
-          <p className="empty-text">Ei vielä reitinvalintoja. Valitse rastiväli ja piirrä reitti R-työkalulla.</p>
-        </section>
+        <RoutePanel state={state} dispatch={dispatch} mpp={mpp} />
       )}
 
       {state.mode === 'rata' && map && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
@@ -446,14 +443,4 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   );
 }
 
-const EyeOpen = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5EFF1" strokeWidth="2" aria-hidden="true">
-    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-const EyeClosed = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7D6F74" strokeWidth="2" aria-hidden="true">
-    <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6" />
-  </svg>
-);
+

@@ -15,8 +15,10 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend' | 'number';
+  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info';
   numberKey?: string;
+  routeId?: string;
+  vertexIndex?: number;
   controlId?: string;
   courseId?: string;
   key?: string;
@@ -34,7 +36,7 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
   const color = feature.get('color') as string;
   const w = Math.max(1, (feature.get('widthPx') as number) / resolution);
   const opacity = (feature.get('opacity') as number | undefined) ?? 1;
-  const c = opacity < 1 ? withAlpha(color, opacity) : color;
+  const c = opacity < 1 && color ? withAlpha(color, opacity) : color;
   switch (kind) {
     case 'stroke':
       return new Style({
@@ -58,6 +60,41 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
         }),
       });
     }
+    case 'route': {
+      const style = feature.get('lineStyle') as string;
+      const dash = style === 'dash' ? [w * 3, w * 2] : style === 'dot' ? [0.1, w * 2] : undefined;
+      return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round', lineDash: dash }) });
+    }
+    case 'casing':
+      // Reunus himmenee nopeammin kuin reitti, jotta läpinäkyvä reitti ei jätä vaaleaa juovaa radan päälle.
+      return new Style({ stroke: new Stroke({ color: `rgba(255,255,255,${0.7 * opacity ** 3})`, width: w, lineCap: 'round', lineJoin: 'round' }) });
+    case 'draft':
+      return new Style({ stroke: new Stroke({ color: c, width: Math.max(2, w), lineDash: [8, 6], lineCap: 'round' }) });
+    case 'info': {
+      const size = (feature.get('sizePx') as number) / resolution;
+      const px = Math.max(10, Math.min(28, size));
+      return new Style({
+        text: new Text({
+          text: feature.get('text') as string,
+          font: `600 ${px.toFixed(1)}px Poppins, Arial, sans-serif`,
+          fill: new Fill({ color: '#FFFFFF' }),
+          backgroundFill: new Fill({ color }),
+          padding: [px * 0.25, px * 0.5, px * 0.15, px * 0.5],
+          textAlign: 'center',
+          rotateWithView: false,
+        }),
+      });
+    }
+    case 'vertex':
+      return new Style({
+        image: new RegularShape({
+          points: 4,
+          radius: feature.get('selected') ? 7 : 5,
+          angle: Math.PI / 4,
+          fill: new Fill({ color: '#FFFFFF' }),
+          stroke: new Stroke({ color: color ?? SELECT, width: 2 }),
+        }),
+      });
     case 'bend':
       return new Style({
         image: new RegularShape({
@@ -99,7 +136,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   const ol = (p: Point) => pixelToOl(p, height);
   const active = activeCourse(project);
   const selectedControl = selection?.kind === 'control' ? selection.id : null;
-  const selectedLeg = selection && selection.kind !== 'control' ? selection.key : null;
+  const selectedLeg = selection && (selection.kind === 'leg' || selection.kind === 'bend') ? selection.key : null;
 
   const push = (geom: CircleGeom | LineString | Polygon | PointGeom, props: Record<string, unknown>, hit?: HitInfo) => {
     const f = new Feature(geom);

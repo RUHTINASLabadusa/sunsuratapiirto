@@ -56,3 +56,15 @@ export const Logo = () => (
     <polygon points="15,7 23,21 7,21" fill="none" stroke="#FFFFFF" strokeWidth="2.4" strokeLinejoin="round" />
   </svg>
 );
+
+export const EyeOpen = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5EFF1" strokeWidth="2" aria-hidden="true">
+    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+export const EyeClosed = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7D6F74" strokeWidth="2" aria-hidden="true">
+    <path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 0 0 5.4-1.6" />
+  </svg>
+);

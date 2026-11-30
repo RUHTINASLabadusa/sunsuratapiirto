@@ -52,6 +52,8 @@ export interface ProjectData {
   mapScale: number;
   /** Ratasymbolien koon kerroin, 1 = IOF. */
   symbolScale: number;
+  /** Mallireitinvalinnat. */
+  routes?: import('./routes').Route[];
   /** Kaikki rastit -näkymä: näytetään kaikki rastit ilman ratoja. */
   showAll?: boolean;
 }
