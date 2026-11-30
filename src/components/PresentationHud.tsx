@@ -14,7 +14,7 @@ interface Props {
 }
 
 /** Esitystilan pieni tietolappu: rastiväli ja asetukset. Häipyy hetken kuluttua. */
-export function PresentationHud({ state }: Props) {
+export function PresentationHud({ state, dispatch }: Props) {
   const pr = state.presentation;
   const map = state.map;
   const [visible, setVisible] = useState(true);
@@ -74,7 +74,25 @@ export function PresentationHud({ state }: Props) {
         <span className="present-meta">{meta}</span>
       </div>
       <div className="present-flags">{flags.join(' · ')}</div>
-      {hint && <div className="present-hint">→ seuraava väli · välilyönti etenee · ? pikanäppäimet · Esc poistuu</div>}
+      {hint && <div className="present-hint">→ seuraava väli · välilyönti etenee · V edelliset välit · ? pikanäppäimet · Esc poistuu</div>}
+      <div className="present-controls" onMouseDown={(e) => e.preventDefault()}>
+        <button className="present-btn present-arrow" title="Edellinen väli (←)" onClick={() => dispatch({ type: 'presentStep', dir: -1 })}>‹</button>
+        <button className="present-btn present-arrow" title="Seuraava väli (→)" onClick={() => dispatch({ type: 'presentStep', dir: 1 })}>›</button>
+        <span className="present-divider" />
+        <div className="present-seg" role="group" aria-label="Näytettävät välit">
+          <button className={!pr.showPrevious ? 'is-on' : ''} title="Vain nykyinen rastiväli (V)" onClick={() => pr.showPrevious && dispatch({ type: 'presentToggle', what: 'showPrevious' })}>
+            Vain nykyinen väli
+          </button>
+          <button className={pr.showPrevious ? 'is-on' : ''} title="Myös edelliset rastivälit (V)" onClick={() => !pr.showPrevious && dispatch({ type: 'presentToggle', what: 'showPrevious' })}>
+            Myös edelliset välit
+          </button>
+        </div>
+        <span className="present-divider" />
+        <button className={`present-btn ${pr.northUp ? 'is-on' : ''}`} title="Pohjoinen ylös / rastiväli ylös (P)" onClick={() => dispatch({ type: 'presentToggle', what: 'northUp' })}>Pohjoinen ylös</button>
+        <button className={`present-btn ${pr.dim ? 'is-on' : ''}`} title="Himmennä kartta (D)" onClick={() => dispatch({ type: 'presentToggle', what: 'dim' })}>Himmennys</button>
+        <button className={`present-btn ${pr.playing ? 'is-on' : ''}`} title="Automaattinen eteneminen (A)" onClick={() => dispatch({ type: 'presentToggle', what: 'playing' })}>Automaattinen</button>
+        <button className="present-btn" title="Poistu esitystilasta (Esc)" onClick={() => dispatch({ type: 'exitPresentation' })}>✕</button>
+      </div>
     </div>
   );
 }

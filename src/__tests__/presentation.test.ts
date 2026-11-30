@@ -1,7 +1,7 @@
 import { addControl, emptyProject, legKey, setFinish, setStart, type ProjectData } from '../model/project';
 import { addRoute } from '../model/routes';
 import { initialState, reducer, type AppState } from '../state/store';
-import { presentationKey, presentationLegs, shownLegKeys } from '../state/presentation';
+import { legRoutes, presentationKey, presentationLegs, shownLegKeys } from '../state/presentation';
 import { legUpRotation, presentationView } from '../state/presentationView';
 import { actionForKey } from '../state/keyboard';
 
@@ -64,6 +64,23 @@ describe('esitystila', () => {
     expect(s.presentation?.leg).toBe(2);
     s = reducer(s, { type: 'presentAdvance' });
     expect(s.presentation?.leg).toBeNull();
+  });
+
+  it('ilman rastiväliä piirretty reitti löytää välinsä päiden perusteella', () => {
+    const { p: p0 } = course();
+    const r = addRoute(p0, [[2, -98], [60, -140], [98, -101]], null, null);
+    const far = addRoute(r.project, [[500, 500], [600, 600]], null, null);
+    const legs = presentationLegs(far.project);
+    expect(legRoutes(far.project, legs[1]).map((x) => x.id)).toEqual([r.id]);
+    expect(legRoutes(far.project, legs[0])).toEqual([]);
+  });
+
+  it('asetukset säilyvät seuraavaan avaukseen', () => {
+    let s = presenting(course().p);
+    s = reducer(s, { type: 'presentToggle', what: 'showPrevious' });
+    s = reducer(s, { type: 'exitPresentation' });
+    s = reducer(s, { type: 'togglePresentation' });
+    expect(s.presentation?.showPrevious).toBe(true);
   });
 
   it('edelliset välit, nopeus ja näppäimet', () => {

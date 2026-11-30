@@ -60,6 +60,8 @@ export interface AppState {
   routeLeg: { courseId: string; key: string } | null;
   /** Esitystila (null = muokkausnäkymä). */
   presentation: Presentation | null;
+  /** Esitystilan asetukset, jotka säilyvät seuraavaan avaukseen. */
+  presentPrefs: Partial<Presentation>;
 }
 
 export const initialState: AppState = {
@@ -88,6 +90,12 @@ export const initialState: AppState = {
   routeDraft: null,
   routeLeg: null,
   presentation: null,
+  presentPrefs: {},
+};
+
+const prefsOf = (s: AppState): Partial<Presentation> => {
+  const pr = s.presentation;
+  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed } : s.presentPrefs;
 };
 
 export type Action =
@@ -250,11 +258,11 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, project: next, past: [...state.past, state.project], future: state.future.slice(1), selection: null };
     }
     case 'togglePresentation':
-      if (state.presentation) return { ...state, presentation: null };
+      if (state.presentation) return { ...state, presentation: null, presentPrefs: prefsOf(state) };
       if (!state.map || presentationLegs(state.project).length === 0) return state;
-      return { ...state, presentation: newPresentation(), selection: null, routeDraft: null, target: null, shortcutsOpen: false };
+      return { ...state, presentation: { ...newPresentation(), ...state.presentPrefs }, selection: null, routeDraft: null, target: null, shortcutsOpen: false };
     case 'exitPresentation':
-      return { ...state, presentation: null };
+      return { ...state, presentation: null, presentPrefs: prefsOf(state) };
     case 'presentLeg':
     case 'presentStep':
     case 'presentAdvance':

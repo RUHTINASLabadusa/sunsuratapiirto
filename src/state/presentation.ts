@@ -37,11 +37,37 @@ export function presentationLegs(p: ProjectData): CourseLeg[] {
   return c ? courseGraph(p, c).legs : [];
 }
 
+const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/**
+ * Rastiväli, jolle reitti kuuluu aktiivisella radalla. Ensisijaisesti reitin oma rastiväli;
+ * jos reitti on piirretty ilman rastiväliä (tai toiselle radalle), se sijoitetaan välille,
+ * jonka alku- ja loppurasti ovat lähimpänä reitin päitä.
+ */
+export function routeLegOnActive(p: ProjectData, r: Route, legs: CourseLeg[] = presentationLegs(p)): string | null {
+  const c = activeCourse(p);
+  if (!c || r.points.length < 2) return null;
+  if (r.courseId === c.id && r.legKey && legs.some((l) => l.key === r.legKey)) return r.legKey;
+  const a = r.points[0];
+  const b = r.points[r.points.length - 1];
+  let best: { key: string; score: number } | null = null;
+  for (const l of legs) {
+    const from = p.controls[l.fromId]?.pos;
+    const to = p.controls[l.toId]?.pos;
+    if (!from || !to) continue;
+    const len = Math.max(1, dist(from, to));
+    // Päiden on oltava lähellä rasteja suhteessa rastivälin pituuteen.
+    const score = (dist(a, from) + dist(b, to)) / len;
+    if (score < 0.35 && (!best || score < best.score)) best = { key: l.key, score };
+  }
+  return best?.key ?? null;
+}
+
 /** Rastivälin näkyvät reitinvalinnat piirtojärjestyksessä (näppäimet 1–9). */
 export function legRoutes(p: ProjectData, leg: CourseLeg | undefined): Route[] {
-  const c = activeCourse(p);
-  if (!leg || !c) return [];
-  return routesOf(p).filter((r) => r.visible && r.points.length > 1 && r.courseId === c.id && r.legKey === leg.key);
+  if (!leg) return [];
+  const legs = presentationLegs(p);
+  return routesOf(p).filter((r) => r.visible && r.points.length > 1 && routeLegOnActive(p, r, legs) === leg.key);
 }
 
 /** Rastivälit, jotka piirretään: nykyinen ja halutessa edelliset; koko rata, kun väliä ei ole valittu. */
