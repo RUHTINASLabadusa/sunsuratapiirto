@@ -81,6 +81,7 @@ export function MapArea({ state, dispatch }: Props) {
     <main
       ref={areaRef}
       className={`map-area ${showDiagram ? 'has-diagram' : ''}`}
+      style={showDiagram ? ({ ['--diagram-h' as string]: `${state.diagramHeight}px` } as React.CSSProperties) : undefined}
       aria-label="Kartta"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

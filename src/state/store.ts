@@ -48,6 +48,8 @@ export interface AppState {
   target: { courseId: string; forkId: string; branchId: string } | null;
   /** Järjestelytila: ratakaavio kartan alaosassa. */
   diagramOpen: boolean;
+  /** Järjestelytilan korkeus pikseleinä (raahattava reuna). */
+  diagramHeight: number;
 }
 
 export const initialState: AppState = {
@@ -72,6 +74,7 @@ export const initialState: AppState = {
   selection: null,
   target: null,
   diagramOpen: false,
+  diagramHeight: 230,
 };
 
 export type Action =
@@ -102,6 +105,7 @@ export type Action =
   | { type: 'select'; selection: Selection }
   | { type: 'setTarget'; target: AppState['target'] }
   | { type: 'toggleDiagram'; open?: boolean }
+  | { type: 'setDiagramHeight'; height: number }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -209,6 +213,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, selection: action.selection };
     case 'setTarget':
       return { ...state, target: action.target };
+    case 'setDiagramHeight':
+      return { ...state, diagramHeight: Math.round(clamp(action.height, 90, 2000)) };
     case 'toggleDiagram':
       return { ...state, diagramOpen: action.open ?? !state.diagramOpen };
     case 'undo': {

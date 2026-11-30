@@ -66,7 +66,34 @@ export function CourseDiagram({ state, dispatch }: Props) {
   };
 
   return (
-    <section className="course-diagram" aria-label="Ratakaavio">
+    <section className="course-diagram" aria-label="Ratakaavio" style={{ height: state.diagramHeight }}>
+      <div
+        className="diagram-resize"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Muuta järjestelytilan korkeutta"
+        title="Raahaa muuttaaksesi korkeutta"
+        data-testid="diagram-resize"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          const area = el.closest('.map-area') as HTMLElement | null;
+          const max = area ? area.clientHeight - 80 : 2000;
+          const startY = e.clientY;
+          const startH = state.diagramHeight;
+          const move = (ev: PointerEvent) => dispatch({ type: 'setDiagramHeight', height: Math.min(max, startH + (startY - ev.clientY)) });
+          const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+          };
+          el.addEventListener('pointermove', move);
+          el.addEventListener('pointerup', up);
+          el.addEventListener('pointercancel', up);
+        }}
+        onDoubleClick={() => dispatch({ type: 'setDiagramHeight', height: 230 })}
+      />
       <div className="diagram-head">
         <span className="strong">Järjestelytila</span>
         <span className="muted small">Raahaa rasteja järjestykseen tai haarasta toiseen. Klikkaus valitsee rastin kartalla.</span>
