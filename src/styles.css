@@ -255,3 +255,46 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .swatch.is-active { border-color: #fff; box-shadow: 0 0 0 1px var(--border-2); }
 .chip-btn.danger { color: var(--accent-soft); align-self: flex-start; }
 .panel-section > .chip-btn, .panel-section > .btn-accent { align-self: flex-start; }
+
+/* Värikenttä: piilotettu natiivi värinvalitsin hex-koodin alla */
+.color-field { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--raised); cursor: pointer; flex: 1; }
+.color-field:hover { background: var(--raised-2); }
+.color-field.is-compact { flex: 0 0 auto; height: 26px; padding: 0 4px; background: transparent; }
+.color-field input[type='color'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.color-chip { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); flex: 0 0 auto; }
+
+/* Hajonnat */
+.fork-card { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--border-2); border-radius: 10px; }
+.fork-head { display: flex; align-items: center; gap: 8px; }
+.branch-row { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 6px; border-radius: 8px; cursor: pointer; }
+.branch-row:hover { background: var(--raised); }
+.branch-row.is-target { background: var(--raised-2); box-shadow: inset 2px 0 0 var(--accent); }
+.branch-letter { font-weight: 700; width: 16px; }
+.branch-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.icon-x { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--muted, #9a8d92); }
+.icon-x:hover { background: var(--raised-2); color: #fff; }
+.target-line { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.select-input { height: 34px; border-radius: 8px; background: var(--raised); color: inherit; border: 1px solid var(--border-2); padding: 0 8px; flex: 1; }
+
+/* Järjestelytila */
+.course-diagram { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--panel, #1b1215); border-top: 1px solid var(--border-2); z-index: 5; }
+.diagram-head { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border-2); }
+.diagram-head .small { flex: 1; }
+.diagram-rows { overflow: auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+.diagram-row { display: flex; align-items: center; gap: 12px; min-width: max-content; }
+.diagram-title { width: 170px; flex: 0 0 170px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diagram-chips { display: flex; align-items: center; }
+.diagram-cell { display: flex; align-items: center; }
+.diagram-slot { width: 10px; height: 38px; border-radius: 4px; }
+.diagram-slot.is-end { width: 40px; border: 1px dashed var(--border-2); margin-left: 4px; }
+.diagram-slot.is-over { background: var(--accent); }
+.diagram-chip { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; height: 38px; padding: 0 8px; border-radius: 8px; border: 2px solid; background: var(--raised); color: inherit; cursor: grab; }
+.diagram-chip.is-fixed { cursor: default; opacity: 0.8; }
+.diagram-chip.is-selected { background: var(--raised-2); box-shadow: 0 0 0 2px var(--accent); }
+.chip-label { font-weight: 700; font-size: 13px; line-height: 1; }
+.chip-code { font-size: 10px; color: var(--muted); line-height: 1.2; }
+.chip-fork { position: absolute; top: -7px; right: -6px; font-size: 11px; background: var(--raised-2); border-radius: 6px; padding: 0 3px; }
+.map-area.has-diagram .floating-bar { bottom: calc(var(--diagram-h, 230px) + 16px); }
+.diagram-resize { position: absolute; left: 0; right: 0; top: -5px; height: 10px; cursor: ns-resize; z-index: 6; touch-action: none; }
+.diagram-resize::after { content: ''; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--border-2); }
+.diagram-resize:hover::after { background: var(--accent); }

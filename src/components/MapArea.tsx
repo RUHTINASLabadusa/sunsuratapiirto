@@ -1,3 +1,4 @@
+import { CourseDiagram } from './CourseDiagram';
 import { useEffect, useRef } from 'react';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
@@ -75,10 +76,12 @@ export function MapArea({ state, dispatch }: Props) {
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
 
+  const showDiagram = state.diagramOpen && !!state.map && state.mode === 'rata' && !state.project.showAll && state.project.courses.length > 0;
   return (
     <main
       ref={areaRef}
-      className="map-area"
+      className={`map-area ${showDiagram ? 'has-diagram' : ''}`}
+      style={showDiagram ? ({ ['--diagram-h' as string]: `${state.diagramHeight}px` } as React.CSSProperties) : undefined}
       aria-label="Kartta"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -86,7 +89,10 @@ export function MapArea({ state, dispatch }: Props) {
       onPointerCancel={endDrag}
     >
       {state.map ? (
-        <MapView state={state} dispatch={dispatch} />
+        <>
+          <MapView state={state} dispatch={dispatch} />
+          {showDiagram && <CourseDiagram state={state} dispatch={dispatch} />}
+        </>
       ) : (
         <>
       <div
