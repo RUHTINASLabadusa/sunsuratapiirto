@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Action, AppState } from '../state/store';
 import type { ProjectData } from '../model/project';
-import { ROUTE_COLORS, diffToShortest, polylineLengthPx, removeRoute, routesOf, updateRoute, type Route } from '../model/routes';
+import { ROUTE_COLORS, diffToShortest, midpoint, polylineLengthPx, removeRoute, routesOf, updateRoute, type Route } from '../model/routes';
 import { controlLabels, courseGraph } from '../model/forks';
 import { formatNumber } from '../format';
 import { finishRoute } from '../state/routeDraft';
@@ -200,12 +200,16 @@ export function RoutePanel({ state, dispatch, mpp }: Props) {
             />
             <span className="prop-value">{Math.round(selected.opacity * 100)} %</span>
           </label>
-          {selected.infoPos && (
-            <button className="chip-btn" onClick={() => edit(updateRoute(p, selected.id, { infoPos: undefined }))}>
-              Palauta tietolaatikon paikka
+          <div className="prop-row">
+            <span className="prop-label">Tietolaatikko</span>
+            <button
+              className="chip-btn"
+              onClick={() => edit(updateRoute(p, selected.id, { infoVisible: true, infoPos: selected.infoPos ? undefined : midpoint(selected.points) }))}
+            >
+              {selected.infoPos ? 'Siirrä vasempaan alakulmaan' : 'Kiinnitä reitin viereen'}
             </button>
-          )}
-          <span className="muted small">Siirrä pisteitä ja tietolaatikkoa vetämällä. Alt+klikkaus reitille lisää pisteen, Delete poistaa valitun pisteen.</span>
+          </div>
+          <span className="muted small">Siirrä pisteitä ja reitin viereen kiinnitettyä tietolaatikkoa vetämällä. Alt+klikkaus reitille lisää pisteen, Delete poistaa valitun pisteen.</span>
           <button className="chip-btn danger" onClick={() => dispatch({ type: 'edit', project: removeRoute(p, selected.id), selection: null })}>
             Poista reitti
           </button>

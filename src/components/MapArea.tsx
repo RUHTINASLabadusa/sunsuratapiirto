@@ -1,3 +1,4 @@
+import { RouteLegend } from './RouteLegend';
 import { CourseDiagram } from './CourseDiagram';
 import { useEffect, useRef } from 'react';
 import type { AppState, Action } from '../state/store';
@@ -91,6 +92,7 @@ export function MapArea({ state, dispatch }: Props) {
       {state.map ? (
         <>
           <MapView state={state} dispatch={dispatch} />
+          <RouteLegend state={state} dispatch={dispatch} />
           {showDiagram && <CourseDiagram state={state} dispatch={dispatch} />}
         </>
       ) : (

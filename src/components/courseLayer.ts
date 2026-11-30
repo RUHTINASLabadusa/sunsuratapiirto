@@ -36,7 +36,7 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
   const color = feature.get('color') as string;
   const w = Math.max(1, (feature.get('widthPx') as number) / resolution);
   const opacity = (feature.get('opacity') as number | undefined) ?? 1;
-  const c = opacity < 1 ? withAlpha(color, opacity) : color;
+  const c = opacity < 1 && color ? withAlpha(color, opacity) : color;
   switch (kind) {
     case 'stroke':
       return new Style({
@@ -66,7 +66,8 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
       return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round', lineDash: dash }) });
     }
     case 'casing':
-      return new Style({ stroke: new Stroke({ color: `rgba(255,255,255,${0.75 * opacity})`, width: w, lineCap: 'round', lineJoin: 'round' }) });
+      // Reunus himmenee nopeammin kuin reitti, jotta läpinäkyvä reitti ei jätä vaaleaa juovaa radan päälle.
+      return new Style({ stroke: new Stroke({ color: `rgba(255,255,255,${0.7 * opacity ** 3})`, width: w, lineCap: 'round', lineJoin: 'round' }) });
     case 'draft':
       return new Style({ stroke: new Stroke({ color: c, width: Math.max(2, w), lineDash: [8, 6], lineCap: 'round' }) });
     case 'info': {

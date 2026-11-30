@@ -4,7 +4,7 @@ import PointGeom from 'ol/geom/Point';
 import type { Point } from '../geo/affine';
 import { pixelToOl } from '../geo/pixel';
 import type { ProjectData } from '../model/project';
-import { diffToShortest, midpoint, polylineLengthPx, routesOf, type Route } from '../model/routes';
+import { diffToShortest, polylineLengthPx, routesOf, type Route } from '../model/routes';
 import { formatNumber } from '../format';
 import type { Selection } from '../state/store';
 import type { HitInfo } from './courseLayer';
@@ -30,6 +30,13 @@ export function routeInfoText(p: ProjectData, r: Route, mpp: number | null): str
   return `${r.name}\n${formatNumber(m)} m${d}`;
 }
 
+/** Näkyvät reitit (reitinvalintatilassa valitun rastivälin reitit). */
+export function shownRoutes(project: ProjectData, routeLeg: { courseId: string; key: string } | null): Route[] {
+  return routesOf(project).filter(
+    (r) => r.visible && r.points.length > 1 && (!routeLeg || (r.courseId === routeLeg.courseId && r.legKey === routeLeg.key)),
+  );
+}
+
 export function buildRouteFeatures({ project, selection, draft, draftColor, ppm, height, mpp, editable, routeLeg }: Args): Feature[] {
   const out: Feature[] = [];
   const ol = (p: Point) => pixelToOl(p, height);
@@ -40,17 +47,15 @@ export function buildRouteFeatures({ project, selection, draft, draftColor, ppm,
   };
   const selectedId = selection?.kind === 'route' ? selection.id : null;
   // Reitinvalintatilassa näytetään valitun rastivälin reitit (tai kaikki, jos rastiväliä ei ole valittu).
-  const routes = routesOf(project).filter(
-    (r) => r.visible && r.points.length > 1 && (!routeLeg || (r.courseId === routeLeg.courseId && r.legKey === routeLeg.key)),
-  );
+  const routes = shownRoutes(project, routeLeg);
   for (const r of routes) {
     const w = r.widthMm * ppm;
     const line = () => new LineString(r.points.map(ol));
-    if (r.id === selectedId) push(line(), { kind: 'halo', widthPx: w });
     push(line(), { kind: 'casing', widthPx: w * 1.8, opacity: r.opacity });
     push(line(), { kind: 'route', color: r.color, widthPx: w, opacity: r.opacity, lineStyle: r.lineStyle }, editable ? { role: 'route', routeId: r.id, active: true } : undefined);
-    if (r.infoVisible) {
-      const pos = r.infoPos ?? midpoint(r.points);
+    // Tietolaatikko kartalla vain, jos se on kiinnitetty reitin viereen; muuten se on näytön vasemmassa alakulmassa.
+    if (r.infoVisible && r.infoPos) {
+      const pos = r.infoPos;
       push(new PointGeom(ol(pos)), { kind: 'info', color: r.color, text: routeInfoText(project, r, mpp), sizePx: 3.2 * ppm }, editable ? { role: 'info', routeId: r.id, active: true } : undefined);
     }
     if (editable && r.id === selectedId) {
