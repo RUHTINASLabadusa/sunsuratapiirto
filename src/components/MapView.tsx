@@ -15,6 +15,9 @@ import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
 import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
+import { buildRouteFeatures } from './routeLayer';
+import { updateRoute } from '../model/routes';
+import { finishRoute } from '../state/routeDraft';
 import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
@@ -80,9 +83,10 @@ export function MapView({ state, dispatch }: Props) {
         (f) => {
           const h = f.get('hit') as HitInfo | undefined;
           if (!h) return undefined;
-          // Rastit ja kulmapisteet ennen viivoja.
-          if (!found || (found.role === 'leg' && h.role !== 'leg')) found = h;
-          return h.role === 'leg' ? undefined : true;
+          // Rastit, kulmapisteet ja tietolaatikot ennen viivoja; reitinvalinnan viiva ennen rastiväliä.
+          const rank = (x: HitInfo) => (x.role === 'leg' ? 0 : x.role === 'route' ? 1 : 2);
+          if (!found || rank(h) > rank(found)) found = h;
+          return rank(h) === 2 ? true : undefined;
         },
         { hitTolerance: 6, layerFilter: (l) => l === course.current.layer },
       );
@@ -98,9 +102,11 @@ export function MapView({ state, dispatch }: Props) {
     const drag = new PointerInteraction({
       handleDownEvent: (e) => {
         const st = stateRef.current;
-        if (st.mode !== 'rata' || (e.originalEvent as PointerEvent).button !== 0) return false;
+        if ((e.originalEvent as PointerEvent).button !== 0) return false;
         const h = hitAt(e.pixel);
-        if (!h || !h.active || (h.role !== 'control' && h.role !== 'bend' && h.role !== 'number')) return false;
+        if (!h || !h.active) return false;
+        if (st.mode === 'rata' && h.role !== 'control' && h.role !== 'bend' && h.role !== 'number') return false;
+        if (st.mode === 'reitit' && (st.routeDraft || (h.role !== 'vertex' && h.role !== 'info'))) return false;
         dragging = h;
         dispatch({ type: 'beginGesture' });
         return true;
@@ -109,6 +115,17 @@ export function MapView({ state, dispatch }: Props) {
         const st = stateRef.current;
         if (!dragging) return;
         const pos = toPx(e.coordinate);
+        if ((dragging.role === 'vertex' || dragging.role === 'info') && dragging.routeId) {
+          const r = (st.project.routes ?? []).find((x) => x.id === dragging!.routeId);
+          if (!r) return;
+          if (dragging.role === 'info') {
+            dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { infoPos: pos }), selection: { kind: 'route', id: r.id }, history: false });
+          } else {
+            const points = r.points.map((q, i) => (i === dragging!.vertexIndex ? pos : q));
+            dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points }), selection: { kind: 'route', id: r.id, vertex: dragging.vertexIndex }, history: false });
+          }
+          return;
+        }
         if (dragging.role === 'number' && dragging.courseId && dragging.numberKey && dragging.controlId) {
           const c = st.project.controls[dragging.controlId];
           const offset: [number, number] = [pos[0] - c.pos[0], pos[1] - c.pos[1]];
@@ -140,10 +157,49 @@ export function MapView({ state, dispatch }: Props) {
     });
     m.addInteraction(drag);
 
+    // Reitinvalintatila: R-työkalu lisää pisteitä, Valitse valitsee reitin tai rastivälin.
+    const routeClick = (st: S, pos: [number, number], h: HitInfo | undefined, alt: boolean) => {
+      if (st.tool === 'reitti') {
+        // Rastin kohdalla piste napsahtaa rastin keskelle.
+        const snap = h?.role === 'control' && h.controlId ? st.project.controls[h.controlId]?.pos : undefined;
+        dispatch({ type: 'setRouteDraft', points: [...(st.routeDraft ?? []), snap ?? pos] });
+        return;
+      }
+      if (st.tool !== 'valitse') return;
+      if (alt && h?.role === 'route' && h.routeId) {
+        // Alt+klikkaus reitille lisää välipisteen.
+        const r = (st.project.routes ?? []).find((x) => x.id === h.routeId)!;
+        const near = nearestSegment(r.points, pos);
+        const points = [...r.points];
+        points.splice(near.segment + 1, 0, near.point);
+        dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points }), selection: { kind: 'route', id: r.id, vertex: near.segment + 1 } });
+        return;
+      }
+      if (h?.routeId) {
+        dispatch({ type: 'select', selection: { kind: 'route', id: h.routeId, vertex: h.role === 'vertex' ? h.vertexIndex : undefined } });
+      } else if (h?.role === 'leg' && h.courseId && h.key) {
+        const project = st.project.activeCourseId === h.courseId ? st.project : { ...st.project, activeCourseId: h.courseId };
+        if (project !== st.project) dispatch({ type: 'edit', project, history: false });
+        dispatch({ type: 'setRouteLeg', leg: { courseId: h.courseId, key: h.key } });
+        dispatch({ type: 'select', selection: null });
+      } else if (!h) {
+        dispatch({ type: 'select', selection: null });
+      }
+    };
+    m.on('dblclick', () => {
+      const st = stateRef.current;
+      if (st.mode === 'reitit' && st.routeDraft) finishRoute(stateRef.current, dispatch);
+    });
+
     // Klikkaus: piirtotyökalut ja valinta.
     m.on('click', (e) => {
       const st = stateRef.current;
-      if (st.mode !== 'rata' || !st.map) return;
+      if (!st.map) return;
+      if (st.mode === 'reitit') {
+        routeClick(st, toPx(e.coordinate), hitAt(e.pixel), (e.originalEvent as MouseEvent).altKey);
+        return;
+      }
+      if (st.mode !== 'rata') return;
       const pos = toPx(e.coordinate);
       const h0 = hitAt(e.pixel);
       // Numeron klikkaus toimii kuin rastin klikkaus (numeroa siirretään vetämällä).
@@ -250,9 +306,9 @@ export function MapView({ state, dispatch }: Props) {
       const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
       const el = m.getTargetElement();
       if (!el) return;
-      if (h && h.active && (h.role === 'control' || h.role === 'bend' || h.role === 'number')) el.style.cursor = 'move';
+      if (h && h.active && (h.role === 'control' || h.role === 'bend' || h.role === 'number' || h.role === 'vertex' || h.role === 'info')) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
-      else el.style.cursor = st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool) ? 'crosshair' : '';
+      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') ? 'crosshair' : '';
     });
 
     return () => {
@@ -328,13 +384,27 @@ export function MapView({ state, dispatch }: Props) {
     src.addFeatures(
       buildCourseFeatures({
         project: state.project,
-        selection: state.selection,
+        selection: state.mode === 'reitit' ? (state.routeLeg ? { kind: 'leg', ...state.routeLeg } : null) : state.selection,
         ppm,
         height: map.height,
         showOtherControls: state.mode === 'rata' && state.tool === 'rasti',
       }),
     );
-  }, [state.project, state.selection, state.tool, state.mode, map, ppm]);
+    const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
+    src.addFeatures(
+      buildRouteFeatures({
+        project: state.project,
+        selection: state.selection,
+        draft: state.routeDraft,
+        draftColor: '#F63A64',
+        ppm,
+        height: map.height,
+        mpp,
+        editable: state.mode === 'reitit',
+        routeLeg: state.mode === 'reitit' ? state.routeLeg : null,
+      }),
+    );
+  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm]);
 
   useEffect(() => {
     const m = olMap.current;

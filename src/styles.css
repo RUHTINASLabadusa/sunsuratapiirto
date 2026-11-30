@@ -298,3 +298,8 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .diagram-resize { position: absolute; left: 0; right: 0; top: -5px; height: 10px; cursor: ns-resize; z-index: 6; touch-action: none; }
 .diagram-resize::after { content: ''; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--border-2); }
 .diagram-resize:hover::after { background: var(--accent); }
+
+/* Reitinvalinnat */
+.draft-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; border: 1px dashed var(--accent); }
+.info-btn { font-family: Georgia, serif; font-style: italic; font-weight: 700; color: var(--muted); }
+.info-btn.is-on { color: #fff; }

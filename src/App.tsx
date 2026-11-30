@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
 import { deleteControl, removeFromCourse, setLegBends } from './model/project';
+import { removeRoute, updateRoute } from './model/routes';
+import { finishRoute } from './state/routeDraft';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
@@ -27,13 +29,26 @@ export function App() {
       if (isTypingTarget(e.target)) return;
       // Kohdistusnäkymässä karttanäkymän pikanäppäimet eivät ole käytössä.
       if (georefOpenRef.current) return;
+      // Keskeneräinen reitinvalinta: Enter päättää, Backspace poistaa viimeisen pisteen.
+      const draft = stateRef.current.routeDraft;
+      if (draft && (e.key === 'Enter' || e.key === 'Backspace')) {
+        e.preventDefault();
+        if (e.key === 'Enter') finishRoute(stateRef.current, dispatch);
+        else dispatch({ type: 'setRouteDraft', points: draft.length > 1 ? draft.slice(0, -1) : null });
+        return;
+      }
       // Delete ja Backspace poistavat valitun kohteen.
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
         const st = stateRef.current;
         const sel = st.selection;
         if (!sel) return;
         e.preventDefault();
-        if (sel.kind === 'control') {
+        if (sel.kind === 'route') {
+          const r = (st.project.routes ?? []).find((x) => x.id === sel.id);
+          if (r && sel.vertex !== undefined && r.points.length > 2) {
+            dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points: r.points.filter((_, i) => i !== sel.vertex) }), selection: { kind: 'route', id: r.id } });
+          } else dispatch({ type: 'edit', project: removeRoute(st.project, sel.id), selection: null });
+        } else if (sel.kind === 'control') {
           dispatch({ type: 'edit', project: st.project.showAll ? deleteControl(st.project, sel.id) : removeFromCourse(st.project, sel.id), selection: null });
         } else {
           const c = st.project.courses.find((x) => x.id === sel.courseId);
