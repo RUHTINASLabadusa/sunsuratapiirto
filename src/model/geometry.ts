@@ -1,5 +1,6 @@
 import type { Point } from '../geo/affine';
-import { DEFAULT_LEG_GAP_MM, controlNumber, legKey, type Course, type ProjectData } from './project';
+import { courseGraph } from './forks';
+import { DEFAULT_LEG_GAP_MM, legKey, type Course, type ProjectData } from './project';
 
 /** IOF-ratasymbolien mitat paperimillimetreinä (ISOM 2017-2). */
 export const IOF_MM = {
@@ -15,11 +16,11 @@ export interface CourseGeometry {
   color: string;
   lineWidthPx: number;
   numberPx: number;
-  circles: { controlId: string; index: number; center: Point; r: number }[];
-  finishes: { controlId: string; index: number; center: Point; rInner: number; rOuter: number }[];
-  starts: { controlId: string; index: number; polygon: Point[] }[];
-  legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][] }[];
-  numbers: { controlId: string; index: number; pos: Point; text: string }[];
+  circles: { controlId: string; index: number; center: Point; r: number; color: string }[];
+  finishes: { controlId: string; index: number; center: Point; rInner: number; rOuter: number; color: string }[];
+  starts: { controlId: string; index: number; polygon: Point[]; color: string }[];
+  legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][]; color: string; branchId: string | null }[];
+  numbers: { controlId: string; index: number; pos: Point; text: string; color: string }[];
 }
 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
@@ -94,17 +95,19 @@ export function pxPerMm(project: ProjectData, metersPerPixel: number | null): nu
   return base * project.symbolScale;
 }
 
-/** Rastinumeron paikka: tyhjimpään suuntaan tulo- ja lähtöviivasta. */
-export function numberPosition(center: Point, prev: Point | null, next: Point | null, distance: number): Point {
-  const dirs = [prev, next].filter((p): p is Point => p !== null).map((p) => unit(sub(p, center)));
+/** Rastinumeron paikka: tyhjimpään suuntaan viereisistä viivoista. */
+export function numberPosition(center: Point, neighbours: Point[], distance: number): Point {
+  const dirs = neighbours.map((p) => unit(sub(p, center))).filter((d) => len(d) > 0);
   let d: Point;
   if (dirs.length === 0) d = [0.7071, -0.7071];
   else if (dirs.length === 1) d = mul(dirs[0], -1);
   else {
-    const sum = add(dirs[0], dirs[1]);
-    d = len(sum) < 0.2 ? [-dirs[0][1], dirs[0][0]] : mul(unit(sum), -1);
-    // Suora läpikulku: numero viivan sivulle, mieluummin oikealle ylös.
-    if (len(sum) < 0.2 && d[1] > 0) d = mul(d, -1);
+    const sum = dirs.reduce((a, b) => add(a, b), [0, 0] as Point);
+    if (len(sum) < 0.2 * dirs.length) {
+      // Viivat kumoavat toisensa (suora läpikulku): numero sivulle, mieluummin ylös.
+      d = [-dirs[0][1], dirs[0][0]];
+      if (d[1] > 0) d = mul(d, -1);
+    } else d = mul(unit(sum), -1);
   }
   return add(center, mul(unit(d), distance));
 }
@@ -124,8 +127,7 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
   const rFinIn = (IOF_MM.finishInner / 2) * ppm;
   const rFinOut = (IOF_MM.finishOuter / 2) * ppm;
   const gap = (course.legGapMm ?? DEFAULT_LEG_GAP_MM) * ppm;
-  const ids = course.controlIds.filter((id) => p.controls[id]);
-  const ctrls = ids.map((id) => p.controls[id]);
+  const graph = courseGraph(p, course);
   const g: CourseGeometry = {
     courseId: course.id,
     color: course.color,
@@ -137,47 +139,57 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     legs: [],
     numbers: [],
   };
-  const pathOf = (i: number): Point[] => {
-    const from = ctrls[i];
-    const to = ctrls[i + 1];
-    const bends = course.legs[legKey(from.id, to.id)]?.bends ?? [];
-    return [from.pos, ...bends, to.pos];
+  const pathOfLeg = (fromId: string, toId: string): Point[] => {
+    const bends = course.legs[legKey(fromId, toId)]?.bends ?? [];
+    return [p.controls[fromId].pos, ...bends, p.controls[toId].pos];
   };
-  const discOf = (i: number): Disc => {
-    const c = ctrls[i];
-    return { center: c.pos, r: (c.kind === 'start' ? rStart : c.kind === 'finish' ? rFinOut : r) + gap };
+  const radius = (id: string) => {
+    const k = p.controls[id].kind;
+    return k === 'start' ? rStart : k === 'finish' ? rFinOut : r;
   };
-  const allDiscs = ctrls.map((_, i) => discOf(i));
+  const ids = [...new Set(graph.nodes.map((n) => n.controlId))];
+  const allDiscs: (Disc & { id: string })[] = ids.map((id) => ({ id, center: p.controls[id].pos, r: radius(id) + gap }));
 
-  ctrls.forEach((c, i) => {
-    if (c.kind === 'start') {
-      const next = i + 1 < ctrls.length ? pathOf(i)[1] : ([c.pos[0], c.pos[1] - 1] as Point);
-      const polygon = startPolygon(c.pos, next, rStart);
-      g.starts.push({ controlId: c.id, index: i, polygon });
-    } else if (c.kind === 'finish') {
-      g.finishes.push({ controlId: c.id, index: i, center: c.pos, rInner: rFinIn, rOuter: rFinOut });
-    } else {
-      g.circles.push({ controlId: c.id, index: i, center: c.pos, r });
-      const n = controlNumber(p, course, course.controlIds.indexOf(c.id));
-      const prev = i > 0 ? pathOf(i - 1).slice(-2)[0] : null;
-      const next = i + 1 < ctrls.length ? pathOf(i)[1] : null;
-      g.numbers.push({
-        controlId: c.id,
-        index: i,
-        pos: numberPosition(c.pos, prev, next, r + IOF_MM.numberHeight * 0.65 * ppm),
-        text: String(n ?? ''),
-      });
+  // Suunnat viereisiin rasteihin (numeron sijoittelua ja lähtökolmion suuntaa varten).
+  const outDir = new Map<string, Point>();
+  const neighbours = new Map<string, Point[]>();
+  for (const l of graph.legs) {
+    const path = pathOfLeg(l.fromId, l.toId);
+    if (!outDir.has(l.fromId)) outDir.set(l.fromId, path[1]);
+    neighbours.set(l.fromId, [...(neighbours.get(l.fromId) ?? []), path[1]]);
+    neighbours.set(l.toId, [...(neighbours.get(l.toId) ?? []), path[path.length - 2]]);
+  }
+
+  const drawn = new Set<string>();
+  graph.nodes.forEach((n, index) => {
+    const c = p.controls[n.controlId];
+    if (!drawn.has(c.id)) {
+      drawn.add(c.id);
+      if (c.kind === 'start') {
+        const next = outDir.get(c.id) ?? ([c.pos[0], c.pos[1] - 1] as Point);
+        g.starts.push({ controlId: c.id, index, polygon: startPolygon(c.pos, next, rStart), color: n.color });
+      } else if (c.kind === 'finish') {
+        g.finishes.push({ controlId: c.id, index, center: c.pos, rInner: rFinIn, rOuter: rFinOut, color: n.color });
+      } else {
+        g.circles.push({ controlId: c.id, index, center: c.pos, r, color: n.color });
+      }
+    }
+    if (n.label) {
+      const pos = numberPosition(c.pos, neighbours.get(c.id) ?? [], r + IOF_MM.numberHeight * 0.65 * ppm);
+      // Sama rasti useassa haarassa: tunnisteet allekkäin.
+      const dup = g.numbers.filter((x) => x.controlId === c.id).length;
+      g.numbers.push({ controlId: c.id, index, pos: [pos[0], pos[1] + dup * IOF_MM.numberHeight * ppm], text: n.label, color: n.color });
     }
   });
 
-  for (let i = 0; i < ctrls.length - 1; i++) {
-    const path = pathOf(i);
+  graph.legs.forEach((l, index) => {
+    const path = pathOfLeg(l.fromId, l.toId);
     // Viiva alkaa ja päättyy pienen katkon päähän symbolin reunasta ja katkeaa muiden rastien kohdalla.
-    const discs = allDiscs.filter((_, j) => j !== i && j !== i + 1);
-    const from = discOf(i);
-    const to = discOf(i + 1);
+    const discs = allDiscs.filter((d) => d.id !== l.fromId && d.id !== l.toId);
+    const from = allDiscs.find((d) => d.id === l.fromId)!;
+    const to = allDiscs.find((d) => d.id === l.toId)!;
     const pieces = cutPolyline(path, [from, to, ...discs]);
-    g.legs.push({ key: legKey(ctrls[i].id, ctrls[i + 1].id), fromId: ctrls[i].id, toId: ctrls[i + 1].id, index: i, path, pieces });
-  }
+    g.legs.push({ key: l.key, fromId: l.fromId, toId: l.toId, index, path, pieces, color: l.color, branchId: l.branchId });
+  });
   return g;
 }

@@ -10,7 +10,7 @@ import type { FeatureLike } from 'ol/Feature';
 import type { Point } from '../geo/affine';
 import { pixelToOl } from '../geo/pixel';
 import { courseGeometry, IOF_MM, startPolygon } from '../model/geometry';
-import { activeCourse, IOF_PURPLE, type ProjectData } from '../model/project';
+import { activeCourse, courseControlIds, IOF_PURPLE, type ProjectData } from '../model/project';
 import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
@@ -137,7 +137,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   if (showOtherControls && active) {
     const r = (IOF_MM.circleDiameter / 2) * ppm;
     for (const c of Object.values(project.controls)) {
-      if (c.kind !== 'control' || active.controlIds.includes(c.id)) continue;
+      if (c.kind !== 'control' || courseControlIds(active).includes(c.id)) continue;
       push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', color: active.color, widthPx: 0.3 * ppm, opacity: 0.35 }, { role: 'control', controlId: c.id, active: false });
       push(new PointGeom(ol([c.pos[0] + r * 1.1, c.pos[1] - r * 1.1])), { kind: 'number', color: active.color, sizePx: 2.6 * ppm, text: c.code, opacity: 0.5 });
     }
@@ -149,12 +149,13 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   for (const course of courses) {
     const isActive = course.id === project.activeCourseId;
     const g = courseGeometry(project, course, ppm);
-    const base = { color: g.color, widthPx: g.lineWidthPx, opacity: isActive ? 1 : 0.55 };
+    const opacity = isActive ? 1 : 0.55;
+    const st = (color: string) => ({ kind: 'stroke', color, widthPx: g.lineWidthPx, opacity });
 
     for (const leg of g.legs) {
       const selected = isActive && leg.key === selectedLeg;
       if (selected) push(new LineString(leg.path.map(ol)), { kind: 'halo', widthPx: g.lineWidthPx });
-      for (const piece of leg.pieces) push(new LineString(piece.map(ol)), { kind: 'stroke', ...base });
+      for (const piece of leg.pieces) push(new LineString(piece.map(ol)), st(leg.color));
       // Näkymätön, leveämpi osuma-alue koko rastivälille (myös katkojen kohdalle).
       push(new LineString(leg.path.map(ol)), { kind: 'none' }, { role: 'leg', courseId: course.id, key: leg.key, active: isActive });
       if (selected) {
@@ -164,19 +165,19 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
     }
     for (const s of g.starts) {
       if (isActive && selectedControl === s.controlId) push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), { kind: 'halo', widthPx: g.lineWidthPx });
-      push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), { kind: 'stroke', ...base }, { role: 'control', controlId: s.controlId, courseId: course.id, active: isActive });
+      push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), st(s.color), { role: 'control', controlId: s.controlId, courseId: course.id, active: isActive });
     }
     for (const c of g.circles) {
       if (isActive && selectedControl === c.controlId) push(new CircleGeom(ol(c.center), c.r), { kind: 'halo', widthPx: g.lineWidthPx });
-      push(new CircleGeom(ol(c.center), c.r), { kind: 'stroke', ...base }, { role: 'control', controlId: c.controlId, courseId: course.id, active: isActive });
+      push(new CircleGeom(ol(c.center), c.r), st(c.color), { role: 'control', controlId: c.controlId, courseId: course.id, active: isActive });
     }
     for (const f of g.finishes) {
       if (isActive && selectedControl === f.controlId) push(new CircleGeom(ol(f.center), f.rOuter), { kind: 'halo', widthPx: g.lineWidthPx });
-      push(new CircleGeom(ol(f.center), f.rInner), { kind: 'stroke', ...base });
-      push(new CircleGeom(ol(f.center), f.rOuter), { kind: 'stroke', ...base }, { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
+      push(new CircleGeom(ol(f.center), f.rInner), st(f.color));
+      push(new CircleGeom(ol(f.center), f.rOuter), st(f.color), { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
     }
     for (const n of g.numbers) {
-      push(new PointGeom(ol(n.pos)), { kind: 'number', color: g.color, sizePx: g.numberPx, text: n.text, opacity: base.opacity });
+      push(new PointGeom(ol(n.pos)), { kind: 'number', color: n.color, sizePx: g.numberPx, text: n.text, opacity });
     }
   }
   return out;

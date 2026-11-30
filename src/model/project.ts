@@ -1,4 +1,5 @@
 import type { Point } from '../geo/affine';
+import { MAIN, dropOrphanForks, forksOf, insertIntoSeq, removeEverywhere, type Fork, type SeqRef } from './forks';
 
 /**
  * Projektin tietomalli. Kaikki sijainnit ovat karttakuvan pikseleinä (origo vasen yläkulma, y alaspäin),
@@ -31,6 +32,10 @@ export interface Course {
   visible: boolean;
   /** Tyhjä väli rastiväliviivan päiden ja symbolin reunan välissä, paperimillimetreinä. */
   legGapMm?: number;
+  /** Hajonnat (haarautumisrasti ja haarat). */
+  forks?: Fork[];
+  /** Rastien tunnisteet: järjestysnumero (1, 2A…) tai rastikoodi. */
+  numbering?: 'order' | 'code';
   /** Rastivälikohtaiset tiedot, avain `${from}>${to}`. */
   legs: Record<string, LegStyle>;
 }
@@ -104,8 +109,13 @@ function updateCourse(p: ProjectData, id: string, f: (c: Course) => Course): Pro
   return { ...p, courses: p.courses.map((c) => (c.id === id ? f(c) : c)) };
 }
 
+/** Kaikki radan rastit päälinjalta ja hajonnoista. */
+export function courseControlIds(c: Course): string[] {
+  return [...new Set([...c.controlIds, ...(c.forks ?? []).flatMap((f) => f.branches.flatMap((b) => b.controlIds))])];
+}
+
 function isUsed(p: ProjectData, controlId: string): boolean {
-  return p.courses.some((c) => c.controlIds.includes(controlId));
+  return p.courses.some((c) => courseControlIds(c).includes(controlId));
 }
 
 /** Poistaa rastit, joita mikään rata ei enää käytä. */
@@ -147,21 +157,15 @@ export function setFinish(p0: ProjectData, pos: Point, existingId?: string): { p
 export function addControl(
   p0: ProjectData,
   pos: Point,
-  opts: { afterId?: string | null; existingId?: string } = {},
+  opts: { afterId?: string | null; existingId?: string; target?: SeqRef | null } = {},
 ): { project: ProjectData; id: string } {
   let p = ensureCourse(p0);
   const course = activeCourse(p)!;
   const id = opts.existingId ?? newId('c');
   if (!opts.existingId) p = { ...p, controls: { ...p.controls, [id]: { id, kind: 'control', pos, code: nextCode(p, 'control') } } };
-  p = updateCourse(p, course.id, (c) => {
-    const ids = [...c.controlIds];
-    let at: number;
-    const after = opts.afterId ? ids.indexOf(opts.afterId) : -1;
-    if (after >= 0 && p.controls[ids[after]]?.kind !== 'finish') at = after + 1;
-    else at = ids.length > 0 && p.controls[ids[ids.length - 1]]?.kind === 'finish' ? ids.length - 1 : ids.length;
-    ids.splice(at, 0, id);
-    return { ...c, controlIds: ids };
-  });
+  // Haara, johon piirretään; jos sitä ei enää ole, piirretään päälinjalle.
+  const target = opts.target?.branchId && forksOf(course).some((f) => f.branches.some((b) => b.id === opts.target!.branchId)) ? opts.target : MAIN;
+  p = insertIntoSeq(p, course.id, target, id, opts.afterId ?? null);
   return { project: p, id };
 }
 
@@ -181,8 +185,11 @@ export function setControlCode(p: ProjectData, id: string, code: string): Projec
 export function removeFromCourse(p: ProjectData, id: string): ProjectData {
   const course = activeCourse(p);
   if (!course) return p;
-  const q = updateCourse(p, course.id, (c) => ({ ...c, controlIds: c.controlIds.filter((x) => x !== id) }));
-  return prune(q, [id]);
+  const before = courseControlIds(course);
+  let q = updateCourse(p, course.id, (c) => removeEverywhere(c, id));
+  q = dropOrphanForks(q, course.id);
+  // Poistetun hajonnan haarojen rastit karsitaan, jos niitä ei käytetä muualla.
+  return prune(q, before);
 }
 
 export function setLegBends(p: ProjectData, courseId: string, key: string, bends: Point[]): ProjectData {
@@ -205,12 +212,14 @@ export function deleteControl(p: ProjectData, id: string): ProjectData {
   if (!p.controls[id]) return p;
   const controls = { ...p.controls };
   delete controls[id];
-  const courses = p.courses.map((c) => {
-    if (!c.controlIds.includes(id)) return c;
+  let q: ProjectData = { ...p, controls };
+  for (const c of p.courses) {
+    if (!courseControlIds(c).includes(id)) continue;
     const legs = Object.fromEntries(Object.entries(c.legs).filter(([k]) => !k.split('>').includes(id)));
-    return { ...c, controlIds: c.controlIds.filter((x) => x !== id), legs };
-  });
-  return { ...p, controls, courses };
+    q = updateCourse(q, c.id, (x) => ({ ...removeEverywhere(x, id), legs }));
+    q = dropOrphanForks(q, c.id);
+  }
+  return q;
 }
 
 /** Vaihtaa aktiivisen radan (ja poistuu Kaikki rastit -näkymästä). */
@@ -218,7 +227,7 @@ export function selectCourse(p: ProjectData, id: string): ProjectData {
   return { ...p, activeCourseId: id, showAll: false };
 }
 
-export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm'>>): ProjectData {
+export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm' | 'numbering'>>): ProjectData {
   return updateCourse(p, id, (c) => ({ ...c, ...patch }));
 }
 
@@ -227,7 +236,7 @@ export function removeCourse(p: ProjectData, id: string): ProjectData {
   if (!course) return p;
   const courses = p.courses.filter((c) => c.id !== id);
   const q = { ...p, courses, activeCourseId: p.activeCourseId === id ? (courses[0]?.id ?? null) : p.activeCourseId };
-  return prune(q, course.controlIds);
+  return prune(q, courseControlIds(course));
 }
 
 /** Rastin järjestysnumero radalla (1, 2…); lähdöllä ja maalilla null. */

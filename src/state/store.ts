@@ -44,6 +44,8 @@ export interface AppState {
   /** Vedon alussa otettu tilanne, joka viedään historiaan vedon päättyessä. */
   gestureStart: ProjectData | null;
   selection: Selection;
+  /** Haara, johon Rasti-työkalu lisää rasteja (null = päälinja). */
+  target: { courseId: string; forkId: string; branchId: string } | null;
 }
 
 export const initialState: AppState = {
@@ -66,6 +68,7 @@ export const initialState: AppState = {
   future: [],
   gestureStart: null,
   selection: null,
+  target: null,
 };
 
 export type Action =
@@ -94,6 +97,7 @@ export type Action =
   | { type: 'beginGesture' }
   | { type: 'endGesture' }
   | { type: 'select'; selection: Selection }
+  | { type: 'setTarget'; target: AppState['target'] }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -145,7 +149,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'toggleShortcuts':
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
-      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null };
+      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null };
       return { ...state, shortcutsOpen: false, importDialog: null };
     case 'openImport':
       return { ...state, shortcutsOpen: false, importDialog: { files: action.files ?? [] } };
@@ -163,6 +167,7 @@ export function reducer(state: AppState, action: Action): AppState {
         past: [],
         future: [],
         selection: null,
+        target: null,
       };
     case 'openGeoref':
       return state.map ? { ...state, georefOpen: true, shortcutsOpen: false, importDialog: null } : state;
@@ -198,6 +203,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'select':
       return { ...state, selection: action.selection };
+    case 'setTarget':
+      return { ...state, target: action.target };
     case 'undo': {
       const prev = state.past[state.past.length - 1];
       if (!prev) return state;

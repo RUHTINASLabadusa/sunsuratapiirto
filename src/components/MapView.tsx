@@ -19,6 +19,7 @@ import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
 import { activeCourse, addControl, addFreeControl, moveControl, setFinish, setLegBends, setStart } from '../model/project';
+import { MAIN, addFork, forksOf, sameSeq, seqIds, seqsContaining, type SeqRef } from '../model/forks';
 import type { AppState as S } from '../state/store';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
@@ -177,15 +178,35 @@ export function MapView({ state, dispatch }: Props) {
         }
         case 'rasti': {
           const active = activeCourse(p);
-          if (h?.role === 'control' && h.active) {
-            // Oman radan rastin klikkaus valitsee sen, jolloin seuraava rasti tulee sen jälkeen.
-            dispatch({ type: 'select', selection: { kind: 'control', id: h.controlId! } });
+          const tgt = st.target && active && st.target.courseId === active.id ? st.target : null;
+          const tgtRef: SeqRef = tgt ? { forkId: tgt.forkId, branchId: tgt.branchId } : MAIN;
+          if (h?.role === 'control' && h.active && active) {
+            // Oman radan rastin klikkaus valitsee sen, ja seuraava rasti tulee sen jälkeen samaan haaraan.
+            const id = h.controlId!;
+            const seqs = seqsContaining(active, id);
+            const fork = tgt && forksOf(active).find((f) => f.id === tgt.forkId);
+            const keep = seqs.some((x) => sameSeq(x, tgtRef)) || fork?.fromId === id;
+            if (!keep) {
+              const ref = seqs[0];
+              dispatch({ type: 'setTarget', target: ref?.branchId ? { courseId: active.id, forkId: ref.forkId!, branchId: ref.branchId } : null });
+            }
+            dispatch({ type: 'select', selection: { kind: 'control', id } });
             return;
           }
-          const afterId = sel?.kind === 'control' && active?.controlIds.includes(sel.id) ? sel.id : null;
+          const afterId = sel?.kind === 'control' && active && seqIds(active, tgtRef).includes(sel.id) ? sel.id : null;
           const reuse = h?.role === 'control' && !h.active && p.controls[h.controlId!]?.kind === 'control' ? h.controlId : undefined;
-          const r = addControl(p, reuse ? p.controls[reuse].pos : pos, { afterId, existingId: reuse });
+          const r = addControl(p, reuse ? p.controls[reuse].pos : pos, { afterId, existingId: reuse, target: tgtRef });
           dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+          return;
+        }
+        case 'hajonta': {
+          const active = activeCourse(p);
+          if (!active || h?.role !== 'control' || !h.active || p.controls[h.controlId!]?.kind === 'finish') return;
+          // Hajonta alkaa klikatusta rastista; piirto jatkuu Rasti-työkalulla haaraan A (tai uuteen haaraan).
+          const r = addFork(p, active.id, h.controlId!);
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: h.controlId! } });
+          dispatch({ type: 'setTarget', target: { courseId: active.id, forkId: r.forkId, branchId: r.branchId } });
+          dispatch({ type: 'setTool', tool: 'rasti' });
           return;
         }
         case 'valitse': {

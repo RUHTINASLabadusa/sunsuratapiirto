@@ -9,7 +9,7 @@ import {
   activeCourse,
   DEFAULT_LEG_GAP_MM,
   addCourse,
-  controlNumber,
+  courseControlIds,
   deleteControl,
   selectCourse,
   removeCourse,
@@ -20,13 +20,16 @@ import {
   type ProjectData,
 } from '../model/project';
 import { courseLengthPx, legLengthPx } from '../model/length';
+import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge } from '../model/forks';
+import { ColorField } from './ColorField';
+import { ForkPanel } from './ForkPanel';
 
 const TOOL_HINTS: Record<string, string> = {
   valitse: 'Klikkaa rastia tai rastiväliä valitaksesi sen. Rasteja ja kulmapisteitä voi siirtää vetämällä.',
   lahto: 'Klikkaa kartalle lähtökolmion paikka. Kolmio osoittaa ensimmäiseen rastiin.',
   rasti: 'Klikkaa kartalle seuraavan rastin paikka. Jos rasti on valittuna, uusi tulee sen jälkeen. Himmeät rastit ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   maali: 'Klikkaa kartalle maalin paikka.',
-  hajonta: 'Hajonnat tulevat seuraavassa vaiheessa.',
+  hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
   reitti: 'Merkitse reitinvalinnan pisteet kartalle. Enter päättää reitin.',
   gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
   teksti: 'Klikkaa kartalle tekstin paikka.',
@@ -131,6 +134,7 @@ export function SidePanel({ state, dispatch }: Props) {
       )}
 
       {state.mode === 'rata' && map && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
+      {state.mode === 'rata' && map && <ForkPanel state={state} dispatch={dispatch} mpp={mpp} />}
 
       {state.mode === 'rata' && map && (
         <section className="panel-section">
@@ -227,7 +231,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         </section>
       );
     }
-    const usedOn = p.courses.filter((x) => x.controlIds.includes(c.id));
+    const usedOn = p.courses.filter((x) => courseControlIds(x).includes(c.id));
     return (
       <section className="panel-section">
         <div className="section-head">
@@ -256,9 +260,11 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
 
   if (sel?.kind === 'control' && p.controls[sel.id]) {
     const c = p.controls[sel.id];
-    const idx = course.controlIds.indexOf(c.id);
-    const n = idx >= 0 ? controlNumber(p, course, idx) : null;
-    const title = c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${n ?? ''}`;
+    const g = courseGraph(p, course);
+    const title = c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${controlLabels(p, g, c.id)}`;
+    const usedCount = p.courses.filter((x) => courseControlIds(x).includes(c.id)).length;
+    const candidates = mergeCandidates(p, course, c.id);
+    const startsFork = forksOf(course).some((f) => f.fromId === c.id);
     return (
       <section className="panel-section">
         <div className="section-head">
@@ -277,10 +283,26 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           />
         </label>
         <span className="muted small">
-          {p.courses.filter((x) => x.controlIds.includes(c.id)).length > 1
-            ? `Käytössä ${p.courses.filter((x) => x.controlIds.includes(c.id)).length} radalla`
-            : 'Vain tällä radalla'}
+          {usedCount > 1 ? `Käytössä ${usedCount} radalla` : 'Vain tällä radalla'}
         </span>
+        {candidates.map((f) => (
+          <button key={f.id} className="chip-btn" onClick={() => edit(setMerge(p, course.id, f.id, c.id))}>
+            Aseta hajonnan {controlLabels(p, g, f.fromId)} yhdistymisrastiksi
+          </button>
+        ))}
+        {c.kind !== 'finish' && courseControlIds(course).includes(c.id) && (
+          <button
+            className="chip-btn"
+            onClick={() => {
+              const r = addFork(p, course.id, c.id);
+              edit(r.project);
+              dispatch({ type: 'setTarget', target: { courseId: course.id, forkId: r.forkId, branchId: r.branchId } });
+              dispatch({ type: 'setTool', tool: 'rasti' });
+            }}
+          >
+            {startsFork ? 'Lisää haara tähän hajontaan' : 'Aloita hajonta tästä rastista'}
+          </button>
+        )}
         <button className="chip-btn" onClick={() => edit(removeFromCourse(p, c.id), null)}>
           Poista radalta (Delete)
         </button>
@@ -290,13 +312,10 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
 
   if ((sel?.kind === 'leg' || sel?.kind === 'bend') && sel.courseId === course.id) {
     const [fromId, toId] = sel.key.split('>');
-    const fi = course.controlIds.indexOf(fromId);
-    const ti = course.controlIds.indexOf(toId);
-    if (fi < 0 || ti < 0) return null;
-    const label = (i: number) => {
-      const c = p.controls[course.controlIds[i]];
-      return c.kind === 'start' ? 'L' : c.kind === 'finish' ? 'M' : String(controlNumber(p, course, i));
-    };
+    const g = courseGraph(p, course);
+    const leg = g.legs.find((l) => l.key === sel.key);
+    if (!leg) return null;
+    const lbl = (id: string) => controlLabels(p, g, id);
     const bends = course.legs[sel.key]?.bends ?? [];
     const len = legLengthPx(p, course, fromId, toId);
     return (
@@ -304,7 +323,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         <div className="section-head">
           <h2>Valittu</h2>
           <span className="strong">
-            Rastiväli {label(fi)}–{label(ti)}
+            Rastiväli {lbl(fromId)}–{lbl(toId)}
           </span>
         </div>
         {mpp && <span className="muted small">Pituus {formatNumber(len * mpp)} m (kulmapisteiden kautta)</span>}
@@ -344,16 +363,25 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           ))}
         </div>
       </div>
-      <label className="prop-row">
-        <span className="prop-label">Hex</span>
-        <input
-          key={course.id + course.color}
-          className="text-input mono grow"
-          defaultValue={course.color.toUpperCase()}
-          aria-label="Radan väri hex-koodina"
-          onBlur={(e) => /^#[0-9a-f]{6}$/i.test(e.target.value.trim()) && edit(updateCourseProps(p, course.id, { color: e.target.value.trim() }))}
-          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      <div className="prop-row">
+        <span className="prop-label">Oma väri</span>
+        <ColorField
+          value={course.color}
+          label="Radan väri"
+          onChange={(col, merge) => dispatch({ type: 'edit', project: updateCourseProps(p, course.id, { color: col }), history: !merge })}
         />
+      </div>
+      <label className="prop-row">
+        <span className="prop-label">Rastitunnus</span>
+        <select
+          className="select"
+          value={course.numbering ?? 'order'}
+          onChange={(e) => edit(updateCourseProps(p, course.id, { numbering: e.target.value as 'order' | 'code' }))}
+          aria-label="Rastitunnus"
+        >
+          <option value="order">Järjestysnumero (1, 2A…)</option>
+          <option value="code">Rastikoodi</option>
+        </select>
       </label>
       <label className="prop-row">
         <span className="prop-label">Paksuus</span>
