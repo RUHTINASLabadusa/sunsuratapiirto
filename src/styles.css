@@ -331,3 +331,38 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .present-divider { width: 1px; height: 20px; background: var(--border-2); margin: 0 2px; }
 .present-hud.is-hidden .present-controls { pointer-events: none; }
 .present-arrow { font-size: 20px; line-height: 1; padding: 0 10px; }
+
+/* Kuvavienti */
+.app.is-exporting { grid-template-columns: minmax(0, 1fr) 340px; }
+.export-head { gap: 14px; }
+.export-head .icon-btn { display: flex; align-items: center; justify-content: center; color: var(--text); }
+.export-title { font-weight: 700; font-size: 17px; }
+.export-layer { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.export-frame { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(10, 6, 8, 0.55); pointer-events: none; }
+.export-frame .route-legend { left: 16px; bottom: 16px; }
+.frame-edge { position: absolute; pointer-events: auto; cursor: move; }
+.edge-n { left: 0; right: 0; top: -7px; height: 12px; }
+.edge-s { left: 0; right: 0; bottom: -7px; height: 12px; }
+.edge-w { top: 0; bottom: 0; left: -7px; width: 12px; }
+.edge-e { top: 0; bottom: 0; right: -7px; width: 12px; }
+.frame-handle { position: absolute; width: 12px; height: 12px; background: #fff; pointer-events: auto; z-index: 1; }
+.handle-nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.handle-se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.handle-ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.handle-sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.frame-label { position: absolute; left: -2px; top: calc(100% + 8px); padding: 3px 8px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: auto; cursor: move; }
+.export-panel { position: relative; }
+.aspect-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.aspect-btn { height: 40px; border: 0; border-radius: 8px; background: var(--raised); color: var(--muted); }
+.aspect-btn:hover { background: var(--raised-2); color: var(--text); }
+.aspect-btn.is-active { background: var(--accent); color: #fff; font-weight: 600; }
+.format-seg button { flex: 1; }
+.content-row { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
+.content-row.is-disabled { opacity: 0.45; }
+.export-foot { border-bottom: 0; gap: 12px; }
+.export-note { margin: 0; font-size: 12px; }
+.export-error { margin: 0; color: var(--accent-soft); font-size: 13px; }
+.export-btn { height: 48px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; }
+.export-busy { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 6, 8, 0.82); font-size: 18px; font-weight: 600; }
+.app.is-exporting > .topbar { grid-column: 1 / -1; }
+.export-panel .select-input { height: 42px; flex: none; padding: 0 10px; }

@@ -1,6 +1,7 @@
 import { RouteLegend } from './RouteLegend';
 import { CourseDiagram } from './CourseDiagram';
 import { PresentationHud } from './PresentationHud';
+import { ExportFrame } from './ExportFrame';
 import { useEffect, useRef } from 'react';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
@@ -86,7 +87,7 @@ export function MapArea({ state, dispatch }: Props) {
   };
 
   const presenting = state.presentation !== null;
-  const showDiagram = !presenting && state.diagramOpen && !!state.map && state.mode === 'rata' && !state.project.showAll && state.project.courses.length > 0;
+  const showDiagram = !presenting && !state.exportOpen && state.diagramOpen && !!state.map && state.mode === 'rata' && !state.project.showAll && state.project.courses.length > 0;
   return (
     <main
       ref={areaRef}
@@ -101,7 +102,13 @@ export function MapArea({ state, dispatch }: Props) {
       {state.map ? (
         <>
           <MapView state={state} dispatch={dispatch} />
-          <RouteLegend state={state} dispatch={dispatch} />
+          {state.exportOpen ? (
+            <ExportFrame state={state} dispatch={dispatch}>
+              <RouteLegend state={state} dispatch={dispatch} />
+            </ExportFrame>
+          ) : (
+            <RouteLegend state={state} dispatch={dispatch} />
+          )}
           {presenting && <PresentationHud state={state} dispatch={dispatch} />}
           {showDiagram && <CourseDiagram state={state} dispatch={dispatch} />}
         </>

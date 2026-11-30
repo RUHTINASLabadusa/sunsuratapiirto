@@ -18,6 +18,7 @@ export function actionForKey(e: KeyInput): Action | null {
   if (ctrl && !e.altKey && e.key.toLowerCase() === 'i') return { type: 'openImport' };
   if (ctrl && !e.altKey && e.key.toLowerCase() === 'z') return { type: e.shiftKey ? 'redo' : 'undo' };
   if (ctrl && !e.altKey && e.key.toLowerCase() === 'y') return { type: 'redo' };
+  if (ctrl && !e.altKey && e.key.toLowerCase() === 'e') return { type: 'openExport' };
   if (ctrl || e.altKey) return null; // Muut Ctrl- ja Alt-yhdistelmät tulevat myöhemmissä vaiheissa.
 
   if (e.key === 'Tab') return { type: 'toggleMode' };

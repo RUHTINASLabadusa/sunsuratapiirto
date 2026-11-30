@@ -33,6 +33,10 @@ import type { AppState as S } from '../state/store';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
 
+/** Näkyvissä oleva OpenLayers-kartta kuvavientiä varten. */
+let activeMap: OlMap | null = null;
+export const getActiveMap = () => activeMap;
+
 interface Props {
   state: AppState;
   dispatch: (a: Action) => void;
@@ -48,6 +52,7 @@ export function MapView({ state, dispatch }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const olMap = useRef<OlMap | null>(null);
   const imageLayer = useRef<ImageLayer<Static> | null>(null);
+  const paperLayer = useRef<VectorLayer | null>(null);
   const zoomRef = useRef(state.zoom);
   zoomRef.current = state.zoom;
   const map = state.map;
@@ -81,6 +86,7 @@ export function MapView({ state, dispatch }: Props) {
       ]),
     });
     olMap.current = m;
+    activeMap = m;
 
     const hitAt = (pixel: number[]): HitInfo | undefined => {
       let found: HitInfo | undefined;
@@ -110,7 +116,7 @@ export function MapView({ state, dispatch }: Props) {
     const drag = new PointerInteraction({
       handleDownEvent: (e) => {
         const st = stateRef.current;
-        if (st.presentation) return false;
+        if (st.presentation || st.exportOpen) return false;
         if ((e.originalEvent as PointerEvent).button !== 0) return false;
         if ((e.originalEvent as PointerEvent).altKey) return false;
         const h = hitAt(e.pixel);
@@ -245,7 +251,7 @@ export function MapView({ state, dispatch }: Props) {
     // Klikkaus: piirtotyökalut ja valinta.
     m.on('click', (e) => {
       const st = stateRef.current;
-      if (!st.map || st.presentation) return;
+      if (!st.map || st.presentation || st.exportOpen) return;
       {
         const pos = toPx(e.coordinate);
         const h = hitAt(e.pixel);
@@ -373,7 +379,7 @@ export function MapView({ state, dispatch }: Props) {
       const st = stateRef.current;
       const el = m.getTargetElement();
       if (!el) return;
-      if (st.presentation) {
+      if (st.presentation || st.exportOpen) {
         el.style.cursor = '';
         return;
       }
@@ -386,6 +392,7 @@ export function MapView({ state, dispatch }: Props) {
     return () => {
       m.setTarget(undefined);
       olMap.current = null;
+      if (activeMap === m) activeMap = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -405,6 +412,7 @@ export function MapView({ state, dispatch }: Props) {
       opacity: state.mapOpacity,
     });
     imageLayer.current = image;
+    paperLayer.current = paper;
     m.setLayers([paper, image, course.current.layer]);
     const view = new View({
       projection,
@@ -450,11 +458,28 @@ export function MapView({ state, dispatch }: Props) {
   }, [state.mapOpacity, dim, map]);
 
   // Radat kartalle aina, kun ne tai valinta muuttuvat.
+  // Kuvavienti: sisällön valinnat näkyvät heti esikatselussa.
+  const ex = state.exportOpen ? state.exportOpts.content : null;
+  useEffect(() => {
+    imageLayer.current?.setVisible(!ex || ex.map);
+    paperLayer.current?.setVisible(!ex || !ex.transparent);
+  }, [ex, map]);
+
   const pr = state.presentation;
   useEffect(() => {
     if (!map) return;
     const src = course.current.source;
     src.clear(true);
+    if (ex) {
+      const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
+      if (ex.courses) src.addFeatures(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false }));
+      if (ex.routes) {
+        const fs = buildRouteFeatures({ project: state.project, selection: null, draft: null, draftColor: '', ppm, height: map.height, mpp, editable: false, routeLeg: state.mode === 'reitit' ? state.routeLeg : null });
+        src.addFeatures(ex.infoBoxes ? fs : fs.filter((f) => f.get('kind') !== 'info'));
+      }
+      if (ex.markups) src.addFeatures(buildMarkupFeatures({ project: state.project, selection: null, ppm, height: map.height }));
+      return;
+    }
     if (pr) {
       // Esitystila: puhdas näkymä ilman valintoja ja muokkauskahvoja.
       const legs = presentationLegs(state.project);
@@ -492,7 +517,7 @@ export function MapView({ state, dispatch }: Props) {
       }),
     );
     src.addFeatures(buildMarkupFeatures({ project: state.project, selection: state.selection, ppm, height: map.height }));
-  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm, pr]);
+  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm, pr, ex]);
 
   // Esitystila: näkymä siirtyy sulavasti rastivälille. Muokkausnäkymä palautetaan poistuttaessa.
   const presenting = pr !== null;
