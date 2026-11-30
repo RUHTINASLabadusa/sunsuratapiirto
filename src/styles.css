@@ -310,3 +310,16 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .legend-meta { font-size: 13px; font-weight: 500; opacity: 0.95; }
 .text-area { width: 100%; min-height: 54px; height: auto; padding: 8px 10px; resize: vertical; font: inherit; }
 .chip-btn.is-on { background: var(--raised-2); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Esitystila: pelkkä kartta koko näytöllä */
+.app.is-presenting { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; }
+.app.is-presenting > .topbar,
+.app.is-presenting > .toolbar,
+.app.is-presenting > .side-panel { display: none; }
+.present-hud { position: absolute; left: 20px; top: 18px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; transition: opacity 0.6s; }
+.present-hud.is-hidden { opacity: 0; }
+.present-chip { display: flex; align-items: baseline; gap: 12px; padding: 8px 14px; border-radius: 10px; background: rgba(20, 11, 14, 0.82); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.present-title { font-family: Kanit, Poppins, sans-serif; font-size: 20px; font-weight: 600; }
+.present-meta { color: var(--muted); font-size: 14px; }
+.present-flags { padding: 3px 10px; border-radius: 8px; background: rgba(20, 11, 14, 0.7); color: var(--muted); font-size: 12px; }
+.present-hint { padding: 3px 10px; border-radius: 8px; background: rgba(20, 11, 14, 0.7); color: var(--faint); font-size: 12px; }

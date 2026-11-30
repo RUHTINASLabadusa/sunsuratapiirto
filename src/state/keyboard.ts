@@ -32,6 +32,7 @@ export function actionForKey(e: KeyInput): Action | null {
   if (k === 'E') return { type: 'rotateBy', degrees: e.shiftKey ? 45 : 5 };
   if (k === 'N' && e.shiftKey) return { type: 'northUp' };
   if (k === 'A') return { type: 'toggleAnimation' };
+  if (k === 'F' && !e.shiftKey) return { type: 'togglePresentation' };
 
   if (e.shiftKey) return null;
   const hit = toolForKey(e.key);

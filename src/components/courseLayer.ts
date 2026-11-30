@@ -153,10 +153,12 @@ interface BuildArgs {
   ppm: number;
   height: number;
   showOtherControls: boolean;
+  /** Esitystila: vain aktiivinen rata ja (jos annettu) vain nämä rastivälit. */
+  presentation?: { legKeys: Set<string> | null };
 }
 
 /** Rakentaa ratojen kohteet kartalle. */
-export function buildCourseFeatures({ project, selection, ppm, height, showOtherControls }: BuildArgs): Feature[] {
+export function buildCourseFeatures({ project, selection, ppm, height, showOtherControls, presentation }: BuildArgs): Feature[] {
   const out: Feature[] = [];
   const ol = (p: Point) => pixelToOl(p, height);
   const active = activeCourse(project);
@@ -170,7 +172,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   };
 
   // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
-  if (project.showAll) {
+  if (project.showAll && !presentation) {
     const r = (IOF_MM.circleDiameter / 2) * ppm;
     const rStart = (IOF_MM.startSide / Math.sqrt(3)) * ppm;
     const base = { color: IOF_PURPLE, widthPx: 0.35 * ppm, opacity: 1 };
@@ -207,11 +209,21 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   }
 
   // Aktiivinen rata piirretään viimeisenä, jotta se on päällimmäisenä.
-  const courses = project.courses.filter((c) => c.visible || c.id === project.activeCourseId);
+  const courses = project.courses.filter((c) => (c.visible && !presentation) || c.id === project.activeCourseId);
   courses.sort((a, b) => (a.id === project.activeCourseId ? 1 : 0) - (b.id === project.activeCourseId ? 1 : 0));
   for (const course of courses) {
     const isActive = course.id === project.activeCourseId;
     const g = courseGeometry(project, course, ppm);
+    const keys = presentation?.legKeys;
+    if (keys) {
+      // Esitystila: vain näytettävät rastivälit ja niiden päiden rastit.
+      g.legs = g.legs.filter((l) => keys.has(l.key));
+      const ids = new Set(g.legs.flatMap((l) => [l.fromId, l.toId]));
+      g.starts = g.starts.filter((x) => ids.has(x.controlId));
+      g.circles = g.circles.filter((x) => ids.has(x.controlId));
+      g.finishes = g.finishes.filter((x) => ids.has(x.controlId));
+      g.numbers = g.numbers.filter((x) => ids.has(x.controlId));
+    }
     const opacity = isActive ? 1 : 0.55;
     const st = (color: string) => ({ kind: 'stroke', color, widthPx: g.lineWidthPx, opacity });
 

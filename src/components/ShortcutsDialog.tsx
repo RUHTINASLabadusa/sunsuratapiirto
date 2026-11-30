@@ -64,12 +64,17 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
   {
     title: 'Esitystila',
     rows: [
-      ['Välilyönti', 'Seuraava / toisto'],
+      ['Välilyönti', 'Seuraava reitti / väli'],
       ['← / →', 'Rastiväli'],
+      ['0', 'Koko rata'],
       ['1–9', 'Reitinvalinnat'],
       ['D', 'Himmennys'],
       ['P', 'Pohjoinen / rastiväli ylös'],
+      ['V', 'Edelliset välit'],
+      ['A', 'Automaattinen eteneminen'],
       ['+ / −', 'Nopeus'],
+      ['Rulla', 'Zoomaa (vakiozoom)'],
+      ['Esc / F', 'Poistu'],
     ],
   },
 ];
