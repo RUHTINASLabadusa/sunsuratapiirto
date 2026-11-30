@@ -1,6 +1,7 @@
 import type { AppState, Action } from '../state/store';
 import { Logo, SmallIcon } from './icons';
 import { Toggle } from './Toggle';
+import { presentationLegs } from '../state/presentation';
 
 interface Props {
   state: AppState;
@@ -50,7 +51,12 @@ export function TopBar({ state, dispatch }: Props) {
           onChange={() => dispatch({ type: 'toggleAnimation' })}
           label="Animaatio"
         />
-        <button className="btn-outline" title="Esitystila (F)" disabled>
+        <button
+          className="btn-outline"
+          title="Esitystila (F)"
+          disabled={!state.map || presentationLegs(state.project).length === 0}
+          onClick={() => dispatch({ type: 'togglePresentation' })}
+        >
           <SmallIcon><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></SmallIcon>
           Esitystila
         </button>

@@ -14,6 +14,10 @@ import MouseWheelZoom from 'ol/interaction/MouseWheelZoom';
 import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
+import { inAndOut } from 'ol/easing';
+import { presentationLegs, legRoutes, shownLegKeys } from '../state/presentation';
+import { presentationView } from '../state/presentationView';
+import { courseGeometry, IOF_MM } from '../model/geometry';
 import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
 import { buildMarkupFeatures } from './markupLayer';
@@ -106,6 +110,7 @@ export function MapView({ state, dispatch }: Props) {
     const drag = new PointerInteraction({
       handleDownEvent: (e) => {
         const st = stateRef.current;
+        if (st.presentation) return false;
         if ((e.originalEvent as PointerEvent).button !== 0) return false;
         if ((e.originalEvent as PointerEvent).altKey) return false;
         const h = hitAt(e.pixel);
@@ -240,7 +245,7 @@ export function MapView({ state, dispatch }: Props) {
     // Klikkaus: piirtotyökalut ja valinta.
     m.on('click', (e) => {
       const st = stateRef.current;
-      if (!st.map) return;
+      if (!st.map || st.presentation) return;
       {
         const pos = toPx(e.coordinate);
         const h = hitAt(e.pixel);
@@ -366,9 +371,13 @@ export function MapView({ state, dispatch }: Props) {
     m.on('pointermove', (e) => {
       if (e.dragging) return;
       const st = stateRef.current;
-      const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
       const el = m.getTargetElement();
       if (!el) return;
+      if (st.presentation) {
+        el.style.cursor = '';
+        return;
+      }
+      const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
       if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle'].includes(h.role)) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
       else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
@@ -435,15 +444,30 @@ export function MapView({ state, dispatch }: Props) {
     if (!cur || Math.abs(cur - r) / r > 1e-6) view.setResolution(r);
   }, [state.zoom, map]);
 
+  const dim = state.presentation?.dim ?? false;
   useEffect(() => {
-    imageLayer.current?.setOpacity(state.mapOpacity);
-  }, [state.mapOpacity, map]);
+    imageLayer.current?.setOpacity(dim ? state.mapOpacity * 0.4 : state.mapOpacity);
+  }, [state.mapOpacity, dim, map]);
 
   // Radat kartalle aina, kun ne tai valinta muuttuvat.
+  const pr = state.presentation;
   useEffect(() => {
     if (!map) return;
     const src = course.current.source;
     src.clear(true);
+    if (pr) {
+      // Esitystila: puhdas näkymä ilman valintoja ja muokkauskahvoja.
+      const legs = presentationLegs(state.project);
+      const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
+      src.addFeatures(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr) } }));
+      if (pr.leg !== null) {
+        const routes = legRoutes(state.project, legs[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id));
+        const project = { ...state.project, routes };
+        src.addFeatures(buildRouteFeatures({ project, selection: null, draft: null, draftColor: '', ppm, height: map.height, mpp, editable: false, routeLeg: null }));
+      }
+      src.addFeatures(buildMarkupFeatures({ project: state.project, selection: null, ppm, height: map.height }));
+      return;
+    }
     src.addFeatures(
       buildCourseFeatures({
         project: state.project,
@@ -468,7 +492,101 @@ export function MapView({ state, dispatch }: Props) {
       }),
     );
     src.addFeatures(buildMarkupFeatures({ project: state.project, selection: state.selection, ppm, height: map.height }));
-  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm]);
+  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm, pr]);
+
+  // Esitystila: näkymä siirtyy sulavasti rastivälille. Muokkausnäkymä palautetaan poistuttaessa.
+  const presenting = pr !== null;
+  const prLeg = pr?.leg ?? null;
+  const prNorth = pr?.northUp ?? false;
+  const speedRef = useRef(1);
+  speedRef.current = pr?.speed ?? 1;
+  const savedView = useRef<{ center: number[]; resolution: number; rotation: number } | null>(null);
+  const baseRes = useRef<number | null>(null);
+  const animating = useRef(false);
+  useEffect(() => {
+    const m = olMap.current;
+    const view = m?.getView();
+    if (!m || !view || !map) return;
+    if (!presenting) {
+      const saved = savedView.current;
+      savedView.current = null;
+      baseRes.current = null;
+      if (saved) {
+        view.cancelAnimations();
+        view.setCenter(saved.center);
+        view.setResolution(saved.resolution);
+        view.setRotation(saved.rotation);
+      }
+      return;
+    }
+    if (!savedView.current) {
+      savedView.current = { center: view.getCenter() ?? [0, 0], resolution: view.getResolution() ?? 1, rotation: view.getRotation() };
+    }
+    // Rulla muuttaa rastivälien vakiozoomia (vain kun siirtymä ei ole käynnissä).
+    const onRes = () => {
+      if (!animating.current && stateRef.current.presentation?.leg !== null) baseRes.current = view.getResolution() ?? baseRes.current;
+    };
+    view.on('change:resolution', onRes);
+    return () => view.un('change:resolution', onRes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presenting, map]);
+
+  const goToLeg = useRef<(instant?: boolean) => void>(() => undefined);
+  goToLeg.current = (instant = false) => {
+    const m = olMap.current;
+    const view = m?.getView();
+    m?.updateSize();
+    const size = m?.getSize();
+    if (!m || !view || !map || !presenting || !size) return;
+    const st = stateRef.current;
+    const legs = presentationLegs(st.project);
+    const course = activeCourse(st.project);
+    if (!course) return;
+    const geo = courseGeometry(st.project, course, ppmRef.current);
+    const margin = (IOF_MM.finishOuter / 2 + 2) * ppmRef.current;
+    const pathOf = (key: string) => geo.legs.find((l) => l.key === key)?.path ?? [];
+    const target = presentationView(
+      prLeg === null ? geo.legs.flatMap((l) => l.path) : pathOf(legs[prLeg]?.key ?? ''),
+      prLeg === null || prNorth,
+      size,
+      margin,
+      map.height,
+    );
+    if (!target) return;
+    // Vakiozoom: oletuksena pisin rastiväli mahtuu ruudulle; rullalla voi lähentää.
+    if (baseRes.current === null) {
+      baseRes.current = Math.max(...legs.map((l) => presentationView(pathOf(l.key), prNorth, size, margin, map.height)?.resolution ?? 0));
+    }
+    const resolution = prLeg === null ? target.resolution : Math.max(baseRes.current, target.resolution);
+    // Lyhin kiertosuunta nykyisestä kulmasta.
+    const cur = view.getRotation();
+    const rotation = cur + Math.atan2(Math.sin(target.rotation - cur), Math.cos(target.rotation - cur));
+    view.cancelAnimations();
+    animating.current = true;
+    view.animate({ center: target.center, resolution, rotation, duration: instant ? 0 : 1100 / speedRef.current, easing: inAndOut }, () => {
+      animating.current = false;
+    });
+  };
+  useEffect(() => {
+    goToLeg.current();
+  }, [presenting, prLeg, prNorth, map]);
+  // Koko näyttöön siirtyminen muuttaa ruudun kokoa: sovitetaan nykyinen väli uudelleen.
+  useEffect(() => {
+    if (!presenting) return;
+    let t = 0;
+    const onResize = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        baseRes.current = null;
+        goToLeg.current(true);
+      }, 120);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [presenting]);
 
   useEffect(() => {
     const m = olMap.current;

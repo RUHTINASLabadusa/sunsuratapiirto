@@ -3,6 +3,7 @@ import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
 import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
+import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
 
 export type Selection =
   | { kind: 'control'; id: string }
@@ -57,6 +58,10 @@ export interface AppState {
   routeDraft: Point[] | null;
   /** Rastiväli, jonka reitinvalintoja käsitellään (null = ei rastiväliä). */
   routeLeg: { courseId: string; key: string } | null;
+  /** Esitystila (null = muokkausnäkymä). */
+  presentation: Presentation | null;
+  /** Esitystilan asetukset, jotka säilyvät seuraavaan avaukseen. */
+  presentPrefs: Partial<Presentation>;
 }
 
 export const initialState: AppState = {
@@ -84,6 +89,13 @@ export const initialState: AppState = {
   diagramHeight: 230,
   routeDraft: null,
   routeLeg: null,
+  presentation: null,
+  presentPrefs: {},
+};
+
+const prefsOf = (s: AppState): Partial<Presentation> => {
+  const pr = s.presentation;
+  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed } : s.presentPrefs;
 };
 
 export type Action =
@@ -118,7 +130,10 @@ export type Action =
   | { type: 'setRouteDraft'; points: Point[] | null }
   | { type: 'setRouteLeg'; leg: AppState['routeLeg'] }
   | { type: 'undo' }
-  | { type: 'redo' };
+  | { type: 'redo' }
+  | { type: 'togglePresentation' }
+  | { type: 'exitPresentation' }
+  | PresentationAction;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -242,6 +257,19 @@ export function reducer(state: AppState, action: Action): AppState {
       if (!next) return state;
       return { ...state, project: next, past: [...state.past, state.project], future: state.future.slice(1), selection: null };
     }
+    case 'togglePresentation':
+      if (state.presentation) return { ...state, presentation: null, presentPrefs: prefsOf(state) };
+      if (!state.map || presentationLegs(state.project).length === 0) return state;
+      return { ...state, presentation: { ...newPresentation(), ...state.presentPrefs }, selection: null, routeDraft: null, target: null, shortcutsOpen: false };
+    case 'exitPresentation':
+      return { ...state, presentation: null, presentPrefs: prefsOf(state) };
+    case 'presentLeg':
+    case 'presentStep':
+    case 'presentAdvance':
+    case 'presentToggle':
+    case 'presentRoute':
+    case 'presentSpeed':
+      return state.presentation ? { ...state, presentation: presentationReducer(state.project, state.presentation, action) } : state;
     case 'fit':
       return state.map ? { ...state, fitRequest: state.fitRequest + 1 } : { ...state, zoom: 1 };
   }

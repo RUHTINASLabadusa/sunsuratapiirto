@@ -5,6 +5,7 @@ import { removeRoute, updateRoute } from './model/routes';
 import { removeMarkup } from './model/markups';
 import { finishRoute } from './state/routeDraft';
 import { actionForKey, isTypingTarget } from './state/keyboard';
+import { presentationKey } from './state/presentation';
 import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
 import { MapArea } from './components/MapArea';
@@ -30,6 +31,17 @@ export function App() {
       if (isTypingTarget(e.target)) return;
       // Kohdistusnäkymässä karttanäkymän pikanäppäimet eivät ole käytössä.
       if (georefOpenRef.current) return;
+      // Esitystilassa on omat näppäimensä; muokkausnäppäimet eivät ole käytössä.
+      if (stateRef.current.presentation) {
+        const pa = presentationKey(e);
+        if (pa) {
+          e.preventDefault();
+          // Esc sulkee ensin pikanäppäinlistan.
+          if (pa.type === 'exitPresentation' && e.key === 'Escape' && stateRef.current.shortcutsOpen) dispatch({ type: 'closeOverlays' });
+          else dispatch(pa);
+        }
+        return;
+      }
       // Keskeneräinen reitinvalinta: Enter päättää, Backspace poistaa viimeisen pisteen.
       const draft = stateRef.current.routeDraft;
       if (draft && (e.key === 'Enter' || e.key === 'Backspace')) {
@@ -70,6 +82,33 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Esitystila koko näytölle. Jos käyttäjä poistuu koko näytöstä selaimen omalla Esc:llä,
+  // poistutaan samalla esitystilasta.
+  const presenting = state.presentation !== null;
+  useEffect(() => {
+    if (!presenting) return;
+    const doc = document as Document & { fullscreenElement?: Element | null };
+    let entered = false;
+    const onChange = () => {
+      if (doc.fullscreenElement) entered = true;
+      else if (entered) dispatch({ type: 'exitPresentation' });
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    document.documentElement.requestFullscreen?.().catch(() => undefined);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      if (doc.fullscreenElement) document.exitFullscreen?.().catch(() => undefined);
+    };
+  }, [presenting]);
+
+  // Automaattinen eteneminen: seuraava askel, kun edellinen on ehtinyt näkyä.
+  const pr = state.presentation;
+  useEffect(() => {
+    if (!pr?.playing) return;
+    const t = window.setTimeout(() => dispatch({ type: 'presentAdvance' }), 3500 / pr.speed);
+    return () => window.clearTimeout(t);
+  }, [pr?.playing, pr?.leg, pr?.hiddenRoutes, pr?.speed]);
+
   // Tiedostojen raahaus mihin tahansa ikkunaan avaa tuonnin.
   const importOpen = state.importDialog !== null;
   useEffect(() => {
@@ -101,7 +140,7 @@ export function App() {
   }, [state.map]);
 
   return (
-    <div className="app">
+    <div className={`app ${presenting ? 'is-presenting' : ''}`}>
       <TopBar state={state} dispatch={dispatch} />
       <ToolBar state={state} dispatch={dispatch} />
       <MapArea state={state} dispatch={dispatch} />

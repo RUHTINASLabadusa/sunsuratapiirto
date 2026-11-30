@@ -3,6 +3,7 @@ import { metersPerPixel } from '../geo/georef';
 import { diffToShortest, polylineLengthPx } from '../model/routes';
 import { formatNumber } from '../format';
 import { shownRoutes } from './routeLayer';
+import { legRoutes, presentationLegs } from '../state/presentation';
 
 interface Props {
   state: AppState;
@@ -14,7 +15,14 @@ export function RouteLegend({ state, dispatch }: Props) {
   const map = state.map;
   if (!map) return null;
   const p = state.project;
-  const routes = shownRoutes(p, state.mode === 'reitit' ? state.routeLeg : null).filter((r) => r.infoVisible && !r.infoPos);
+  const pr = state.presentation;
+  const routes = (
+    pr
+      ? pr.leg === null
+        ? []
+        : legRoutes(p, presentationLegs(p)[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id))
+      : shownRoutes(p, state.mode === 'reitit' ? state.routeLeg : null)
+  ).filter((r) => r.infoVisible && !r.infoPos);
   if (routes.length === 0) return null;
   const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
   return (
@@ -26,7 +34,7 @@ export function RouteLegend({ state, dispatch }: Props) {
             key={r.id}
             className="legend-item"
             style={{ background: r.color }}
-            onClick={() => state.mode === 'reitit' && dispatch({ type: 'select', selection: { kind: 'route', id: r.id } })}
+            onClick={() => !pr && state.mode === 'reitit' && dispatch({ type: 'select', selection: { kind: 'route', id: r.id } })}
             data-testid="legend-item"
           >
             <span className="legend-name">{r.name}</span>

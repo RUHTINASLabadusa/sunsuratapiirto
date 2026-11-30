@@ -1,5 +1,6 @@
 import { RouteLegend } from './RouteLegend';
 import { CourseDiagram } from './CourseDiagram';
+import { PresentationHud } from './PresentationHud';
 import { useEffect, useRef } from 'react';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
@@ -23,6 +24,8 @@ export function MapArea({ state, dispatch }: Props) {
   rotationRef.current = state.rotation;
   const hasMapRef = useRef(false);
   hasMapRef.current = state.map !== null;
+  const presentingRef = useRef(false);
+  presentingRef.current = state.presentation !== null;
 
   // Rulla zoomaa, Alt+rulla kiertää. Kuuntelija ei saa olla passiivinen, jotta selaimen oma vieritys estyy.
   useEffect(() => {
@@ -30,6 +33,11 @@ export function MapArea({ state, dispatch }: Props) {
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
+      // Esitystilassa rulla vain zoomaa (OpenLayers); kierto tulee rastivälistä.
+      if (presentingRef.current) {
+        if (e.ctrlKey || e.altKey) e.preventDefault();
+        return;
+      }
       if (e.ctrlKey && !e.altKey) {
         // Ctrl+rulla hienosäätää zoomia prosentin kerrallaan (estää samalla Chromen oman sivuzoomin).
         e.preventDefault();
@@ -52,7 +60,7 @@ export function MapArea({ state, dispatch }: Props) {
 
   // Alt+raahaus tyhjästä kohdasta kiertää karttaa keskipisteen ympäri.
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (!e.altKey || e.button !== 0) return;
+    if (!e.altKey || e.button !== 0 || presentingRef.current) return;
     if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
     const r = e.currentTarget.getBoundingClientRect();
     const cx = r.left + r.width / 2;
@@ -77,7 +85,8 @@ export function MapArea({ state, dispatch }: Props) {
     if (drag.current?.id === e.pointerId) drag.current = null;
   };
 
-  const showDiagram = state.diagramOpen && !!state.map && state.mode === 'rata' && !state.project.showAll && state.project.courses.length > 0;
+  const presenting = state.presentation !== null;
+  const showDiagram = !presenting && state.diagramOpen && !!state.map && state.mode === 'rata' && !state.project.showAll && state.project.courses.length > 0;
   return (
     <main
       ref={areaRef}
@@ -93,6 +102,7 @@ export function MapArea({ state, dispatch }: Props) {
         <>
           <MapView state={state} dispatch={dispatch} />
           <RouteLegend state={state} dispatch={dispatch} />
+          {presenting && <PresentationHud state={state} dispatch={dispatch} />}
           {showDiagram && <CourseDiagram state={state} dispatch={dispatch} />}
         </>
       ) : (
@@ -120,7 +130,7 @@ export function MapArea({ state, dispatch }: Props) {
         </>
       )}
 
-      <div className="floating-bar">
+      {!presenting && <div className="floating-bar">
         <button className="icon-btn" aria-label="Loitonna" title="Loitonna (Ctrl: 1 %)" onClick={(e) => dispatch(e.ctrlKey ? { type: 'zoomByPercent', percent: -1 } : { type: 'zoomOut' })} disabled={state.zoom <= ZOOM_MIN}>
           −
         </button>
@@ -177,7 +187,7 @@ export function MapArea({ state, dispatch }: Props) {
           onChange={(e) => dispatch({ type: 'setMapOpacity', opacity: Number(e.target.value) / 100 })}
         />
         <span className="opacity-value">{Math.round(state.mapOpacity * 100)} %</span>
-      </div>
+      </div>}
     </main>
   );
 }
