@@ -89,6 +89,7 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
       });
     }
     case 'mstroke':
+      if (!(feature.get('widthPx') > 0)) return new Style({ stroke: new Stroke({ color: 'rgba(0,0,0,0.01)', width: 6 }) });
       return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round' }) });
     case 'mfill':
       return new Style({ fill: new Fill({ color: c }) });

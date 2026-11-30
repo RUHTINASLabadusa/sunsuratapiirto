@@ -54,6 +54,7 @@ export function buildMarkupFeatures({ project, selection, ppm, height }: Args): 
     } else {
       const r = m.radius ?? 10;
       if (sel) push(new CircleGeom(ol(m.pos), r), { kind: 'halo', widthPx: w * 0.6 });
+      if ((m.fillOpacity ?? 0) > 0) push(new CircleGeom(ol(m.pos), r), { kind: 'mfill', color: m.color, opacity: m.fillOpacity });
       push(new CircleGeom(ol(m.pos), r), { kind: 'mstroke', ...base, widthPx: w }, hit);
       if (sel) push(new PointGeom(ol([m.pos[0] + r, m.pos[1]])), { kind: 'bend' }, { role: 'mhandle', markupId: m.id, handle: 2, active: true });
     }

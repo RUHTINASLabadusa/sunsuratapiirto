@@ -108,8 +108,10 @@ export function MarkupPanel({ state, dispatch }: Props) {
       </div>
       {m.kind === 'text'
         ? range('Koko', 2, 30, 0.5, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)
-        : range('Paksuus', 0.2, 4, 0.1, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)}
-      {range('Peittävyys', 10, 100, 5, Math.round(m.opacity * 100), (v) => set({ opacity: v / 100 }, false), `${Math.round(m.opacity * 100)} %`)}
+        : range(m.kind === 'circle' ? 'Reunan paksuus' : 'Paksuus', m.kind === 'circle' ? 0 : 0.2, 4, 0.1, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)}
+      {range(m.kind === 'circle' ? 'Reunan peittävyys' : 'Peittävyys', m.kind === 'circle' ? 0 : 10, 100, 5, Math.round(m.opacity * 100), (v) => set({ opacity: v / 100 }, false), `${Math.round(m.opacity * 100)} %`)}
+      {m.kind === 'circle' &&
+        range('Täytön peittävyys', 0, 100, 5, Math.round((m.fillOpacity ?? 0) * 100), (v) => set({ fillOpacity: v / 100 }, false), `${Math.round((m.fillOpacity ?? 0) * 100)} %`)}
       {m.kind !== 'circle' && range('Kierto', -180, 180, 1, m.rotation, (v) => set({ rotation: v }, false), `${m.rotation}°`)}
       <span className="muted small">Siirrä vetämällä. {m.kind === 'arrow' ? 'Päitä voi vetää erikseen. ' : m.kind === 'circle' ? 'Reunan kahvasta muutat kokoa. ' : ''}Delete poistaa.</span>
       <button className="chip-btn danger" onClick={() => edit(removeMarkup(p, m.id))}>

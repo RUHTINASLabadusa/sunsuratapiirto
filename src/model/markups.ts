@@ -18,6 +18,8 @@ export interface Markup {
   pos: Point;
   /** Nuolen kärki. */
   end?: Point;
+  /** Korostusympyrän täytön peittävyys 0–1 (0 = ei täyttöä). */
+  fillOpacity?: number;
   /** Ympyrän säde kuvapikseleinä. */
   radius?: number;
   text?: string;
@@ -30,7 +32,7 @@ export interface Markup {
 export const MARKUP_DEFAULTS: Record<MarkupKind, Omit<Markup, 'id' | 'pos' | 'kind'>> = {
   text: { color: '#F63A64', opacity: 1, rotation: 0, sizeMm: 6, text: 'Teksti', font: 'Poppins', bold: true, background: 'halo' },
   arrow: { color: '#F63A64', opacity: 1, rotation: 0, sizeMm: 1.2 },
-  circle: { color: '#F63A64', opacity: 1, rotation: 0, sizeMm: 0.8 },
+  circle: { color: '#F63A64', opacity: 1, rotation: 0, sizeMm: 0.8, fillOpacity: 0 },
 };
 
 export const markupsOf = (p: ProjectData): Markup[] => p.markups ?? [];
@@ -39,7 +41,7 @@ export const markupsOf = (p: ProjectData): Markup[] => p.markups ?? [];
 export function addMarkup(p: ProjectData, kind: MarkupKind, pos: Point, extra: Partial<Markup> = {}): { project: ProjectData; id: string } {
   const prev = [...markupsOf(p)].reverse().find((m) => m.kind === kind);
   const style = prev
-    ? { color: prev.color, opacity: prev.opacity, sizeMm: prev.sizeMm, font: prev.font, bold: prev.bold, background: prev.background }
+    ? { color: prev.color, opacity: prev.opacity, sizeMm: prev.sizeMm, font: prev.font, bold: prev.bold, background: prev.background, fillOpacity: prev.fillOpacity }
     : {};
   const m: Markup = { ...MARKUP_DEFAULTS[kind], ...style, rotation: 0, id: newId('m'), kind, pos, ...extra } as Markup;
   if (kind === 'text') m.text = MARKUP_DEFAULTS.text.text;
