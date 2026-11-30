@@ -15,7 +15,8 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend';
+  role: 'control' | 'leg' | 'bend' | 'number';
+  numberKey?: string;
   controlId?: string;
   courseId?: string;
   key?: string;
@@ -177,7 +178,11 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       push(new CircleGeom(ol(f.center), f.rOuter), st(f.color), { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
     }
     for (const n of g.numbers) {
-      push(new PointGeom(ol(n.pos)), { kind: 'number', color: n.color, sizePx: g.numberPx, text: n.text, opacity });
+      push(
+        new PointGeom(ol(n.pos)),
+        { kind: 'number', color: n.color, sizePx: g.numberPx, text: n.text, opacity },
+        { role: 'number', controlId: n.controlId, courseId: course.id, numberKey: n.key, active: isActive },
+      );
     }
   }
   return out;

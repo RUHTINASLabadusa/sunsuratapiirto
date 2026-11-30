@@ -207,3 +207,66 @@ describe('hajonnat', () => {
     expect(g.merges[n.forkId]).toBe(t.a2);
   });
 });
+
+import { moveInCourse } from '../model/forks';
+import { setNumberOffset } from '../model/project';
+
+describe('korjaukset: uudelleenkäyttö, järjestely ja numerot', () => {
+  it('sama rasti kahdesti radalla saa kaksi numeroa', () => {
+    const a = addControl(emptyProject, [0, 0]);
+    const b = addControl(a.project, [100, 0]);
+    const again = addControl(b.project, [0, 0], { existingId: a.id });
+    const c = activeCourse(again.project)!;
+    expect(c.controlIds).toEqual([a.id, b.id, a.id]);
+    const g = courseGraph(again.project, c);
+    expect(g.nodes.filter((n) => n.controlId === a.id).map((n) => n.label)).toEqual(['1', '3']);
+    const geo = courseGeometry(again.project, c, 10);
+    expect(geo.numbers.filter((n) => n.controlId === a.id)).toHaveLength(2);
+  });
+
+  it('sama rasti kahdessa haarassa ilman, että hajonta yhdistyy', () => {
+    let p = addControl(emptyProject, [0, 0]).project;
+    const fromId = activeCourse(p)!.controlIds[0];
+    const end = addControl(p, [500, 0]);
+    p = end.project;
+    const cid = activeCourse(p)!.id;
+    const f = addFork(p, cid, fromId);
+    const fork = activeCourse(f.project)!.forks![0];
+    const x = addControl(f.project, [200, 0], { target: { forkId: f.forkId, branchId: fork.branches[0].id } });
+    const y = addControl(x.project, [200, 0], { existingId: x.id, target: { forkId: f.forkId, branchId: fork.branches[1].id } });
+    const g = courseGraph(y.project, activeCourse(y.project)!);
+    expect(g.merges[f.forkId]).toBe(end.id);
+    expect(g.nodes.filter((n) => n.controlId === x.id).map((n) => n.label)).toEqual(['2A', '2B']);
+  });
+
+  it('järjestelytila siirtää rasteja jonossa ja haarasta toiseen, lähtö ja maali pysyvät', () => {
+    let p = setStart(emptyProject, [0, 0]).project;
+    const a = addControl(p, [1, 0]);
+    const b = addControl(a.project, [2, 0]);
+    p = setFinish(b.project, [3, 0]).project;
+    const cid = activeCourse(p)!.id;
+    const [s, , , f] = activeCourse(p)!.controlIds;
+    p = moveInCourse(p, cid, MAIN_REF, 2, MAIN_REF, 0);
+    expect(activeCourse(p)!.controlIds).toEqual([s, b.id, a.id, f]);
+    p = moveInCourse(p, cid, MAIN_REF, 1, MAIN_REF, 4);
+    expect(activeCourse(p)!.controlIds).toEqual([s, a.id, b.id, f]);
+    const fk = addFork(p, cid, a.id);
+    const br = activeCourse(fk.project)!.forks![0].branches;
+    p = moveInCourse(fk.project, cid, MAIN_REF, 2, { forkId: fk.forkId, branchId: br[1].id }, 0);
+    expect(activeCourse(p)!.forks![0].branches[1].controlIds).toEqual([b.id]);
+    expect(activeCourse(p)!.controlIds).toEqual([s, a.id, f]);
+  });
+
+  it('haaran oletusväri on radan väri ja numeron paikka muistetaan', () => {
+    const a = addControl(emptyProject, [0, 0]);
+    const cid = activeCourse(a.project)!.id;
+    const f = addFork(a.project, cid, a.id);
+    const g = courseGraph(f.project, activeCourse(f.project)!);
+    expect(g.nodes[0].color).toBe(activeCourse(f.project)!.color);
+    const key = g.nodes[0].key;
+    const p = setNumberOffset(f.project, cid, key, [30, -40]);
+    const geo = courseGeometry(p, activeCourse(p)!, 10);
+    expect(geo.numbers[0].pos).toEqual([30, -40]);
+  });
+});
+const MAIN_REF = { forkId: null, branchId: null };

@@ -10,7 +10,8 @@ import { legKey, newId, type Course, type ProjectData } from './project';
 export interface Branch {
   id: string;
   letter: string;
-  color: string;
+  /** Haaran oma väri; puuttuessa käytetään radan väriä. */
+  color?: string;
   controlIds: string[];
 }
 
@@ -77,8 +78,7 @@ function nextLetters(c: Course, n: number): string[] {
 }
 
 function newBranch(letter: string): Branch {
-  const i = LETTERS.indexOf(letter);
-  return { id: newId('h'), letter, color: BRANCH_COLORS[i % BRANCH_COLORS.length], controlIds: [] };
+  return { id: newId('h'), letter, controlIds: [] };
 }
 
 /** Luo hajonnan rastista fromId (tai lisää haaran, jos rastista jo lähtee hajonta). */
@@ -142,7 +142,7 @@ export function dropOrphanForks(p: ProjectData, courseId: string): ProjectData {
 export function insertIntoSeq(p: ProjectData, courseId: string, ref: SeqRef, id: string, afterId: string | null): ProjectData {
   return updateCourse(p, courseId, (c) => {
     const ids = [...seqIds(c, ref)];
-    const after = afterId ? ids.indexOf(afterId) : -1;
+    const after = afterId ? ids.lastIndexOf(afterId) : -1;
     let at: number;
     if (after >= 0 && p.controls[ids[after]]?.kind !== 'finish') at = after + 1;
     else at = ids.length > 0 && p.controls[ids[ids.length - 1]]?.kind === 'finish' ? ids.length - 1 : ids.length;
@@ -202,6 +202,8 @@ export interface CourseNode {
   color: string;
   seq: SeqRef;
   letter: string | null;
+  /** Esiintymän tunniste (sama rasti voi olla radalla useasti): `${controlId}|${haara}|${n}`. */
+  key: string;
 }
 export interface CourseLeg {
   key: string;
@@ -224,7 +226,8 @@ export function courseGraph(p: ProjectData, c: Course, numbering: 'order' | 'cod
   const nodes: CourseNode[] = [];
   const legs: CourseLeg[] = [];
   const merges: Record<string, string | null> = {};
-  const seen = new Set<string>();
+  const occurrences = new Map<string, number>();
+  const expanded = new Set<string>();
   const leg = (fromId: string, toId: string | null, color: string, branchId: string | null) => {
     if (!toId || !p.controls[fromId] || !p.controls[toId]) return;
     const key = legKey(fromId, toId);
@@ -256,21 +259,25 @@ export function courseGraph(p: ProjectData, c: Course, numbering: 'order' | 'cod
         num += 1;
         label = numbering === 'code' ? ctrl.code : `${num}${letter ?? ''}`;
       }
-      if (!seen.has(`${id}|${ref.branchId}`)) nodes.push({ controlId: id, label, color, seq: ref, letter });
-      seen.add(`${id}|${ref.branchId}`);
+      const base = `${id}|${ref.branchId ?? ''}`;
+      const n = occurrences.get(base) ?? 0;
+      occurrences.set(base, n + 1);
+      nodes.push({ controlId: id, label, color, seq: ref, letter, key: `${base}|${n}` });
       tails = [id];
       const fork = forkAt.get(id);
-      if (fork) {
+      if (fork && !expanded.has(fork.id)) {
+        expanded.add(fork.id);
         const next = valid[i + 1] ?? mergeId;
         merges[fork.id] = next ?? null;
         let maxNum = num;
         const forkTails: string[] = [];
         for (const b of fork.branches) {
-          const r = walk(b.controlIds, num, { forkId: fork.id, branchId: b.id }, b.color, b.letter, [id], next ?? null);
+          const bColor = b.color ?? c.color;
+          const r = walk(b.controlIds, num, { forkId: fork.id, branchId: b.id }, bColor, b.letter, [id], next ?? null);
           maxNum = Math.max(maxNum, r.num);
           forkTails.push(...r.tails);
           // Haaran viimeisestä rastista viiva yhdistymisrastiin haaran värillä.
-          if (next) for (const t of r.tails) leg(t, next, b.color, b.id);
+          if (next) for (const t of r.tails) leg(t, next, bColor, b.id);
         }
         num = maxNum;
         // Seuraavaan rastiin ei piirretä suoraa viivaa haarautumisrastista, koska haarat hoitavat sen.
@@ -317,4 +324,28 @@ export function controlLabels(p: ProjectData, g: CourseGraph, controlId: string)
     .filter((n) => n.controlId === controlId && n.label)
     .map((n) => n.label)
     .join('/');
+}
+
+/**
+ * Siirtää rastin esiintymän jonosta toiseen tai saman jonon sisällä (järjestelytila).
+ * toIndex on paikka kohdejonossa ennen siirtoa. Lähtö pysyy päälinjan alussa ja maali lopussa.
+ */
+export function moveInCourse(p: ProjectData, courseId: string, from: SeqRef, fromIndex: number, to: SeqRef, toIndex: number): ProjectData {
+  const q = updateCourse(p, courseId, (c) => {
+    const src = [...seqIds(c, from)];
+    const [id] = src.splice(fromIndex, 1);
+    if (!id) return c;
+    let out = withSeq(c, from, src);
+    const dst = [...seqIds(out, to)];
+    let at = sameSeq(from, to) && fromIndex < toIndex ? toIndex - 1 : toIndex;
+    if (!to.branchId) {
+      if (dst.length > 0 && p.controls[dst[0]]?.kind === 'start') at = Math.max(1, at);
+      if (dst.length > 0 && p.controls[dst[dst.length - 1]]?.kind === 'finish') at = Math.min(dst.length - 1, at);
+    }
+    at = Math.max(0, Math.min(dst.length, at));
+    dst.splice(at, 0, id);
+    out = withSeq(out, to, dst);
+    return out;
+  });
+  return dropOrphanForks(q, courseId);
 }

@@ -52,6 +52,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['Enter', 'Päätä reitti'],
       ['Backspace', 'Poista viimeinen piste'],
       ['Alt+klikkaus viivaan', 'Kulmapiste'],
+      ['Shift+klikkaus rastiin', 'Sama rasti uudelleen'],
+      ['Numeron veto', 'Siirrä rastinumeroa'],
       ['Delete', 'Poista'],
       ['Ctrl+D', 'Monista'],
       ['Ctrl+C / Ctrl+V', 'Kopioi / liitä'],

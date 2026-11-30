@@ -10,6 +10,7 @@ import {
   DEFAULT_LEG_GAP_MM,
   addCourse,
   courseControlIds,
+  resetNumberOffsets,
   deleteControl,
   selectCourse,
   removeCourse,
@@ -285,6 +286,11 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         <span className="muted small">
           {usedCount > 1 ? `Käytössä ${usedCount} radalla` : 'Vain tällä radalla'}
         </span>
+        {Object.keys(course.numberOffsets ?? {}).some((k) => k.startsWith(`${c.id}|`)) && (
+          <button className="chip-btn" onClick={() => edit(resetNumberOffsets(p, course.id, c.id))}>
+            Palauta numeron automaattinen paikka
+          </button>
+        )}
         {candidates.map((f) => (
           <button key={f.id} className="chip-btn" onClick={() => edit(setMerge(p, course.id, f.id, c.id))}>
             Aseta hajonnan {controlLabels(p, g, f.fromId)} yhdistymisrastiksi
@@ -398,6 +404,21 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         <span className="prop-value">{formatNumber(course.lineWidthMm, 2)} mm</span>
       </label>
       <label className="prop-row">
+        <span className="prop-label">Numeron koko</span>
+        <input
+          type="range"
+          className="range grow"
+          min={20}
+          max={80}
+          step={1}
+          value={Math.round((course.numberSizeMm ?? 4) * 10)}
+          style={{ ['--fill' as string]: `${(((course.numberSizeMm ?? 4) * 10 - 20) / 60) * 100}%` }}
+          onChange={(e) => dispatch({ type: 'edit', project: updateCourseProps(p, course.id, { numberSizeMm: Number(e.target.value) / 10 }), history: false })}
+          aria-label="Rastinumeron koko"
+        />
+        <span className="prop-value">{formatNumber(course.numberSizeMm ?? 4, 1)} mm</span>
+      </label>
+      <label className="prop-row">
         <span className="prop-label">Katko</span>
         <input
           type="range"
@@ -413,9 +434,14 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         />
         <span className="prop-value">{formatNumber(course.legGapMm ?? DEFAULT_LEG_GAP_MM, 2)} mm</span>
       </label>
-      <button className="chip-btn danger" onClick={() => edit(removeCourse(p, course.id), null)}>
-        Poista rata
-      </button>
+      <div className="prop-row">
+        <button className="chip-btn" onClick={() => dispatch({ type: 'toggleDiagram' })}>
+          {state.diagramOpen ? 'Sulje järjestelytila' : 'Järjestä rasteja'}
+        </button>
+        <button className="chip-btn danger" onClick={() => edit(removeCourse(p, course.id), null)}>
+          Poista rata
+        </button>
+      </div>
     </section>
   );
 }

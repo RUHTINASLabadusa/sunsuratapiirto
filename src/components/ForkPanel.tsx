@@ -27,7 +27,9 @@ export function ForkPanel({ state, dispatch, mpp }: Props) {
     <section className="panel-section" aria-label="Hajonnat">
       <div className="section-head">
         <h2>Hajonnat</h2>
-        <span className="muted small">{forks.length > 0 ? `${forks.length} kpl` : ''}</span>
+        <button className="link-btn" onClick={() => dispatch({ type: 'toggleDiagram' })}>
+          {state.diagramOpen ? 'Sulje kaavio' : 'Avaa kaavio'}
+        </button>
       </div>
       {forks.length === 0 ? (
         <span className="muted small">
@@ -39,7 +41,7 @@ export function ForkPanel({ state, dispatch, mpp }: Props) {
             <span className="muted">Piirretään:</span>
             {targetBranch ? (
               <>
-                <span className="color-chip" style={{ background: targetBranch.color }} />
+                <span className="color-chip" style={{ background: targetBranch.color ?? course.color }} />
                 <span className="strong">Haara {targetBranch.letter}</span>
                 <button className="chip-btn" onClick={() => dispatch({ type: 'setTarget', target: null })}>
                   Päälinjalle (Esc)
@@ -78,11 +80,11 @@ export function ForkPanel({ state, dispatch, mpp }: Props) {
                     >
                       <ColorField
                         compact
-                        value={b.color}
+                        value={b.color ?? course.color}
                         label={`Haaran ${b.letter} väri`}
                         onChange={(col, merge) => edit(setBranchColor(p, course.id, f.id, b.id, col), !merge)}
                       />
-                      <span className="branch-letter" style={{ color: b.color }}>
+                      <span className="branch-letter" style={{ color: b.color ?? course.color }}>
                         {b.letter}
                       </span>
                       <span className="branch-summary muted">

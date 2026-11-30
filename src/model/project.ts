@@ -34,6 +34,10 @@ export interface Course {
   legGapMm?: number;
   /** Hajonnat (haarautumisrasti ja haarat). */
   forks?: Fork[];
+  /** Rastinumeron korkeus paperimillimetreinä (IOF 4 mm). */
+  numberSizeMm?: number;
+  /** Käsin siirrettyjen numeroiden paikat rastin keskipisteestä (kuvapikseleinä), avaimena esiintymän tunniste. */
+  numberOffsets?: Record<string, Point>;
   /** Rastien tunnisteet: järjestysnumero (1, 2A…) tai rastikoodi. */
   numbering?: 'order' | 'code';
   /** Rastivälikohtaiset tiedot, avain `${from}>${to}`. */
@@ -227,7 +231,25 @@ export function selectCourse(p: ProjectData, id: string): ProjectData {
   return { ...p, activeCourseId: id, showAll: false };
 }
 
-export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm' | 'numbering'>>): ProjectData {
+/** Siirtää rastinumeron (offset null palauttaa automaattisen paikan). */
+export function setNumberOffset(p: ProjectData, courseId: string, key: string, offset: Point | null): ProjectData {
+  return updateCourse(p, courseId, (c) => {
+    const numberOffsets = { ...(c.numberOffsets ?? {}) };
+    if (offset) numberOffsets[key] = offset;
+    else delete numberOffsets[key];
+    return { ...c, numberOffsets };
+  });
+}
+
+/** Palauttaa rastin kaikkien numeroiden automaattisen paikan. */
+export function resetNumberOffsets(p: ProjectData, courseId: string, controlId: string): ProjectData {
+  return updateCourse(p, courseId, (c) => ({
+    ...c,
+    numberOffsets: Object.fromEntries(Object.entries(c.numberOffsets ?? {}).filter(([k]) => !k.startsWith(`${controlId}|`))),
+  }));
+}
+
+export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm' | 'numbering' | 'numberSizeMm'>>): ProjectData {
   return updateCourse(p, id, (c) => ({ ...c, ...patch }));
 }
 

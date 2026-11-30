@@ -46,6 +46,8 @@ export interface AppState {
   selection: Selection;
   /** Haara, johon Rasti-työkalu lisää rasteja (null = päälinja). */
   target: { courseId: string; forkId: string; branchId: string } | null;
+  /** Järjestelytila: ratakaavio kartan alaosassa. */
+  diagramOpen: boolean;
 }
 
 export const initialState: AppState = {
@@ -69,6 +71,7 @@ export const initialState: AppState = {
   gestureStart: null,
   selection: null,
   target: null,
+  diagramOpen: false,
 };
 
 export type Action =
@@ -98,6 +101,7 @@ export type Action =
   | { type: 'endGesture' }
   | { type: 'select'; selection: Selection }
   | { type: 'setTarget'; target: AppState['target'] }
+  | { type: 'toggleDiagram'; open?: boolean }
   | { type: 'undo' }
   | { type: 'redo' };
 
@@ -205,6 +209,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, selection: action.selection };
     case 'setTarget':
       return { ...state, target: action.target };
+    case 'toggleDiagram':
+      return { ...state, diagramOpen: action.open ?? !state.diagramOpen };
     case 'undo': {
       const prev = state.past[state.past.length - 1];
       if (!prev) return state;

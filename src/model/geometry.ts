@@ -20,7 +20,7 @@ export interface CourseGeometry {
   finishes: { controlId: string; index: number; center: Point; rInner: number; rOuter: number; color: string }[];
   starts: { controlId: string; index: number; polygon: Point[]; color: string }[];
   legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][]; color: string; branchId: string | null }[];
-  numbers: { controlId: string; index: number; pos: Point; text: string; color: string }[];
+  numbers: { controlId: string; index: number; pos: Point; text: string; color: string; key: string }[];
 }
 
 const sub = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1]];
@@ -128,11 +128,12 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
   const rFinOut = (IOF_MM.finishOuter / 2) * ppm;
   const gap = (course.legGapMm ?? DEFAULT_LEG_GAP_MM) * ppm;
   const graph = courseGraph(p, course);
+  const numberMm = course.numberSizeMm ?? IOF_MM.numberHeight;
   const g: CourseGeometry = {
     courseId: course.id,
     color: course.color,
     lineWidthPx: course.lineWidthMm * ppm,
-    numberPx: IOF_MM.numberHeight * ppm,
+    numberPx: numberMm * ppm,
     circles: [],
     finishes: [],
     starts: [],
@@ -175,10 +176,16 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
       }
     }
     if (n.label) {
-      const pos = numberPosition(c.pos, neighbours.get(c.id) ?? [], r + IOF_MM.numberHeight * 0.65 * ppm);
-      // Sama rasti useassa haarassa: tunnisteet allekkäin.
-      const dup = g.numbers.filter((x) => x.controlId === c.id).length;
-      g.numbers.push({ controlId: c.id, index, pos: [pos[0], pos[1] + dup * IOF_MM.numberHeight * ppm], text: n.label, color: n.color });
+      const manual = course.numberOffsets?.[n.key];
+      let pos: Point;
+      if (manual) pos = [c.pos[0] + manual[0], c.pos[1] + manual[1]];
+      else {
+        const auto = numberPosition(c.pos, neighbours.get(c.id) ?? [], r + numberMm * 0.65 * ppm);
+        // Sama rasti useaan kertaan radalla: tunnisteet allekkäin.
+        const dup = g.numbers.filter((x) => x.controlId === c.id).length;
+        pos = [auto[0], auto[1] + dup * numberMm * ppm];
+      }
+      g.numbers.push({ controlId: c.id, index, pos, text: n.label, color: n.color, key: n.key });
     }
   });
 
