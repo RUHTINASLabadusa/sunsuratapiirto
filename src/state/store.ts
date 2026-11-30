@@ -3,6 +3,7 @@ import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
 import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
+import { DEFAULT_EXPORT, nearestLongSide, type CropRect, type ExportContent, type ExportOptions } from '../export/options';
 import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
 
 export type Selection =
@@ -62,6 +63,11 @@ export interface AppState {
   presentation: Presentation | null;
   /** Esitystilan asetukset, jotka säilyvät seuraavaan avaukseen. */
   presentPrefs: Partial<Presentation>;
+  /** Kuvavientinäkymä auki. */
+  exportOpen: boolean;
+  exportOpts: ExportOptions;
+  /** Rajauskehys kartta-alueen pikseleinä (null = sovitetaan, kun näkymä avautuu). */
+  exportCrop: CropRect | null;
 }
 
 export const initialState: AppState = {
@@ -91,6 +97,9 @@ export const initialState: AppState = {
   routeLeg: null,
   presentation: null,
   presentPrefs: {},
+  exportOpen: false,
+  exportOpts: DEFAULT_EXPORT,
+  exportCrop: null,
 };
 
 const prefsOf = (s: AppState): Partial<Presentation> => {
@@ -133,6 +142,11 @@ export type Action =
   | { type: 'redo' }
   | { type: 'togglePresentation' }
   | { type: 'exitPresentation' }
+  | { type: 'openExport' }
+  | { type: 'closeExport' }
+  | { type: 'setExportOpts'; patch: Partial<Omit<ExportOptions, 'content'>> }
+  | { type: 'setExportContent'; patch: Partial<ExportContent> }
+  | { type: 'setExportCrop'; crop: CropRect | null }
   | PresentationAction;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -183,6 +197,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'toggleShortcuts':
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
+      if (state.exportOpen && !state.shortcutsOpen) return { ...state, exportOpen: false };
       if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null, routeDraft: null };
       return { ...state, shortcutsOpen: false, importDialog: null };
     case 'openImport':
@@ -259,8 +274,26 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'togglePresentation':
       if (state.presentation) return { ...state, presentation: null, presentPrefs: prefsOf(state) };
-      if (!state.map || presentationLegs(state.project).length === 0) return state;
+      if (!state.map || state.exportOpen || presentationLegs(state.project).length === 0) return state;
       return { ...state, presentation: { ...newPresentation(), ...state.presentPrefs }, selection: null, routeDraft: null, target: null, shortcutsOpen: false };
+    case 'openExport':
+      if (!state.map) return state;
+      return { ...state, exportOpen: true, presentation: null, selection: null, routeDraft: null, target: null, shortcutsOpen: false, importDialog: null, exportCrop: null };
+    case 'closeExport':
+      return { ...state, exportOpen: false };
+    case 'setExportOpts': {
+      const next = { ...state.exportOpts, ...action.patch };
+      // Kuvasuhteen vaihtuessa resoluutio valitaan uuden kuvasuhteen vaihtoehdoista ja kehys sovitetaan uudelleen.
+      if (action.patch.aspect && action.patch.aspect !== state.exportOpts.aspect) {
+        next.longSide = nearestLongSide(next.aspect, next.longSide);
+        return { ...state, exportOpts: next, exportCrop: next.aspect === 'free' ? state.exportCrop : null };
+      }
+      return { ...state, exportOpts: next };
+    }
+    case 'setExportContent':
+      return { ...state, exportOpts: { ...state.exportOpts, content: { ...state.exportOpts.content, ...action.patch } } };
+    case 'setExportCrop':
+      return { ...state, exportCrop: action.crop };
     case 'exitPresentation':
       return { ...state, presentation: null, presentPrefs: prefsOf(state) };
     case 'presentLeg':

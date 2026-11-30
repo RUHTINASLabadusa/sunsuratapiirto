@@ -10,9 +10,12 @@ import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
 import { MapArea } from './components/MapArea';
 import { SidePanel } from './components/SidePanel';
+import { ExportHeader, ExportPanel } from './components/ExportPanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { GeorefView } from './georef/GeorefView';
+
+const EXPORT_KEYS = ['closeOverlays', 'toggleShortcuts', 'fit', 'zoomIn', 'zoomOut', 'rotateBy', 'northUp', 'undo', 'redo', 'openExport'];
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -75,6 +78,8 @@ export function App() {
       }
       const action = actionForKey(e);
       if (!action) return;
+      // Kuvavientinäkymässä vain näkymää säätävät näppäimet ovat käytössä.
+      if (stateRef.current.exportOpen && !EXPORT_KEYS.includes(action.type)) return;
       e.preventDefault();
       dispatch(action);
     };
@@ -140,11 +145,11 @@ export function App() {
   }, [state.map]);
 
   return (
-    <div className={`app ${presenting ? 'is-presenting' : ''}`}>
-      <TopBar state={state} dispatch={dispatch} />
-      <ToolBar state={state} dispatch={dispatch} />
+    <div className={`app ${presenting ? 'is-presenting' : ''} ${state.exportOpen ? 'is-exporting' : ''}`}>
+      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} />}
+      {!state.exportOpen && <ToolBar state={state} dispatch={dispatch} />}
       <MapArea state={state} dispatch={dispatch} />
-      <SidePanel state={state} dispatch={dispatch} />
+      {state.exportOpen ? <ExportPanel state={state} dispatch={dispatch} /> : <SidePanel state={state} dispatch={dispatch} />}
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
       {state.georefOpen && state.map && (
         <GeorefView

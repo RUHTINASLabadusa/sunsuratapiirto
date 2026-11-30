@@ -60,7 +60,7 @@ export function TopBar({ state, dispatch }: Props) {
           <SmallIcon><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" /></SmallIcon>
           Esitystila
         </button>
-        <button className="btn-outline" title="Vie kuva (Ctrl+E)" disabled>
+        <button className="btn-outline" title="Vie kuva (Ctrl+E)" disabled={!state.map} onClick={() => dispatch({ type: 'openExport' })}>
           <SmallIcon><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></SmallIcon>
           Vie kuva
         </button>
