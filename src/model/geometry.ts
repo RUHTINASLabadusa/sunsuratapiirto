@@ -19,7 +19,7 @@ export interface CourseGeometry {
   circles: { controlId: string; index: number; center: Point; r: number; color: string }[];
   finishes: { controlId: string; index: number; center: Point; rInner: number; rOuter: number; color: string }[];
   starts: { controlId: string; index: number; polygon: Point[]; color: string }[];
-  legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][]; color: string; branchId: string | null }[];
+  legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][]; color: string; branchId: string | null; nodeKeys: string[] }[];
   numbers: { controlId: string; index: number; pos: Point; text: string; color: string; key: string }[];
 }
 
@@ -196,7 +196,7 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     const from = allDiscs.find((d) => d.id === l.fromId)!;
     const to = allDiscs.find((d) => d.id === l.toId)!;
     const pieces = cutPolyline(path, [from, to, ...discs]);
-    g.legs.push({ key: l.key, fromId: l.fromId, toId: l.toId, index, path, pieces, color: l.color, branchId: l.branchId });
+    g.legs.push({ key: l.key, fromId: l.fromId, toId: l.toId, index, path, pieces, color: l.color, branchId: l.branchId, nodeKeys: l.nodeKeys });
   });
   return g;
 }

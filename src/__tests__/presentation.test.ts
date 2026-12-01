@@ -113,3 +113,24 @@ describe('esitystila', () => {
     expect(n.resolution).toBeCloseTo(1);
   });
 });
+
+describe('esitystilan rastinumerot', () => {
+  it('näyttää vain näytettävän välin rastiesiintymän numeron, vaikka rasti on radalla useasti', async () => {
+    const { buildCourseFeatures } = await import('../components/courseLayer');
+    // Lähtö → X → Y → X → maali: X on rasteina 1 ja 3.
+    const s = setStart(emptyProject, [0, 0]);
+    const x = addControl(s.project, [0, -100]);
+    const y = addControl(x.project, [100, -100], { afterId: x.id });
+    const x2 = addControl(y.project, [0, 0], { afterId: y.id, existingId: x.id });
+    const f = setFinish(x2.project, [-100, 0]);
+    const numbers = (key: string) =>
+      buildCourseFeatures({ project: f.project, selection: null, ppm: 1, height: 200, showOtherControls: false, presentation: { legKeys: new Set([key]) } })
+        .filter((ft) => ft.get('kind') === 'number')
+        .map((ft) => ft.get('text'))
+        .sort();
+    expect(numbers(legKey(s.id, x.id))).toEqual(['1']);
+    expect(numbers(legKey(x.id, y.id))).toEqual(['1', '2']);
+    expect(numbers(legKey(y.id, x.id))).toEqual(['2', '3']);
+    expect(numbers(legKey(x.id, f.id))).toEqual(['3']);
+  });
+});

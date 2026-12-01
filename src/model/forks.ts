@@ -211,6 +211,8 @@ export interface CourseLeg {
   toId: string;
   color: string;
   branchId: string | null;
+  /** Rastiesiintymät (CourseNode.key), joiden välillä rastiväli kulkee; sama rasti voi olla radalla useasti. */
+  nodeKeys: string[];
 }
 export interface CourseGraph {
   nodes: CourseNode[];
@@ -228,11 +230,20 @@ export function courseGraph(p: ProjectData, c: Course, numbering: 'order' | 'cod
   const merges: Record<string, string | null> = {};
   const occurrences = new Map<string, number>();
   const expanded = new Set<string>();
+  /** Rastin viimeisin esiintymä ja rastivälit, jotka odottavat kohderastinsa esiintymää. */
+  const lastKey = new Map<string, string>();
+  const pending: CourseLeg[] = [];
   const leg = (fromId: string, toId: string | null, color: string, branchId: string | null) => {
     if (!toId || !p.controls[fromId] || !p.controls[toId]) return;
     const key = legKey(fromId, toId);
-    if (legs.some((l) => l.key === key)) return;
-    legs.push({ key, fromId, toId, color, branchId });
+    let l = legs.find((x) => x.key === key);
+    if (!l) {
+      l = { key, fromId, toId, color, branchId, nodeKeys: [] };
+      legs.push(l);
+    }
+    const from = lastKey.get(fromId);
+    if (from && !l.nodeKeys.includes(from)) l.nodeKeys.push(from);
+    if (!pending.includes(l)) pending.push(l);
   };
 
   /**
@@ -262,7 +273,14 @@ export function courseGraph(p: ProjectData, c: Course, numbering: 'order' | 'cod
       const base = `${id}|${ref.branchId ?? ''}`;
       const n = occurrences.get(base) ?? 0;
       occurrences.set(base, n + 1);
-      nodes.push({ controlId: id, label, color, seq: ref, letter, key: `${base}|${n}` });
+      const nodeKey = `${base}|${n}`;
+      nodes.push({ controlId: id, label, color, seq: ref, letter, key: nodeKey });
+      lastKey.set(id, nodeKey);
+      for (let j = pending.length - 1; j >= 0; j--) {
+        if (pending[j].toId !== id) continue;
+        if (!pending[j].nodeKeys.includes(nodeKey)) pending[j].nodeKeys.push(nodeKey);
+        pending.splice(j, 1);
+      }
       tails = [id];
       const fork = forkAt.get(id);
       if (fork && !expanded.has(fork.id)) {
