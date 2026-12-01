@@ -135,7 +135,7 @@ export type Action =
   | { type: 'toggleShortcuts' }
   | { type: 'closeOverlays' }
   | { type: 'openImport'; files?: File[] }
-  | { type: 'setMap'; map: LoadedMap }
+  | { type: 'setMap'; map: LoadedMap; project?: ProjectData }
   | { type: 'fit' }
   | { type: 'openGeoref' }
   | { type: 'closeGeoref' }
@@ -230,7 +230,7 @@ export function reducer(state: AppState, action: Action): AppState {
         rotation: 0,
         fitRequest: state.fitRequest + 1,
         // Uusi kartta: radat aloitetaan alusta, mittakaava kalibrointitiedostosta jos saatavilla.
-        project: { ...emptyProject, mapScale: action.map.mapScale ?? emptyProject.mapScale },
+        project: action.project ?? { ...emptyProject, mapScale: action.map.mapScale ?? emptyProject.mapScale },
         past: [],
         future: [],
         selection: null,

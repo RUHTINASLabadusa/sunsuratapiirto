@@ -1,4 +1,4 @@
-export type FileRole = 'image' | 'world' | 'json' | 'kmz' | 'pdf' | 'later' | 'unknown';
+export type FileRole = 'image' | 'world' | 'json' | 'kmz' | 'pdf' | 'courses' | 'later' | 'unknown';
 
 export interface ClassifiedFile {
   file: File;
@@ -22,7 +22,8 @@ export function classify(file: File): ClassifiedFile {
   else if (ext === 'json') role = 'json';
   else if (ext === 'kmz') role = 'kmz';
   else if (ext === 'pdf') role = 'pdf';
-  else if (['ocd', 'ppen', 'gpx', 'xml'].includes(ext)) role = 'later';
+  else if (ext === 'ppen' || ext === 'xml') role = 'courses';
+  else if (['ocd', 'gpx'].includes(ext)) role = 'later';
   return { file, role, ext, base };
 }
 

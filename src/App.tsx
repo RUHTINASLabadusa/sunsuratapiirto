@@ -1,8 +1,10 @@
 import { importGpxFiles, isGpxFile } from './state/gpxImport';
+import { addCourseFiles, importCourseFiles, isCourseFile } from './state/courseImport';
+import type { LoadedMap } from './import/loadMap';
 import { removeTrack } from './model/tracks';
 import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
-import { deleteControl, removeFromCourse, setLegBends } from './model/project';
+import { deleteControl, emptyProject, removeFromCourse, setLegBends } from './model/project';
 import { removeRoute, updateRoute } from './model/routes';
 import { removeMarkup } from './model/markups';
 import { finishCurve, finishRoute } from './state/routeDraft';
@@ -163,10 +165,17 @@ export function App() {
         void filesRef.current.openFile(proj);
         return;
       }
-      // GPX-tiedostot lisätään reiteiksi avoimelle kartalle.
+      // GPX-tiedostot lisätään reiteiksi ja ratatiedostot radoiksi avoimelle kartalle.
       const st = stateRef.current;
-      if (st.map && !importOpen && dropped.length && dropped.every(isGpxFile)) {
-        void importGpxFiles(st, dispatch, dropped);
+      if (st.map && !importOpen && dropped.length && dropped.every((f) => isGpxFile(f) || isCourseFile(f))) {
+        const gpx = dropped.filter(isGpxFile);
+        const courses = dropped.filter(isCourseFile);
+        void (async () => {
+          if (courses.length) await importCourseFiles(stateRef.current, dispatch, courses);
+          // Odotetaan, että radat ovat tilassa ennen reittien lisäämistä.
+          if (courses.length && gpx.length) await new Promise((r) => setTimeout(r, 0));
+          if (gpx.length) await importGpxFiles(stateRef.current, dispatch, gpx);
+        })();
         return;
       }
       if (!importOpen && dropped.length) dispatch({ type: 'openImport', files: dropped });
@@ -178,6 +187,16 @@ export function App() {
       window.removeEventListener('drop', onDrop);
     };
   }, [importOpen]);
+
+  // Uusi kartta; kartan kanssa pudotetut ratatiedostot tuodaan samalla.
+  const importMap = async (map: LoadedMap, courseFiles: File[]) => {
+    const base = { ...emptyProject, mapScale: map.mapScale ?? emptyProject.mapScale };
+    const r = courseFiles.length ? await addCourseFiles(base, map, courseFiles) : null;
+    dispatch({ type: 'setMap', map, project: r?.project });
+    if (!r) return;
+    if (r.project !== base) dispatch({ type: 'setMode', mode: 'rata' });
+    dispatch({ type: 'notify', text: r.text, error: r.error });
+  };
 
   // Edellisen kartan kuva vapautetaan muistista, kun uusi tuodaan.
   const prevUrl = useRef<string | null>(null);
@@ -206,7 +225,7 @@ export function App() {
         <ImportDialog
           initialFiles={state.importDialog.files}
           onClose={() => dispatch({ type: 'closeOverlays' })}
-          onImport={(map) => dispatch({ type: 'setMap', map })}
+          onImport={(map, courseFiles) => void importMap(map, courseFiles)}
         />
       )}
     </div>

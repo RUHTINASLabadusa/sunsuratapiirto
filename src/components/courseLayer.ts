@@ -299,7 +299,9 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       g.starts = g.starts.filter((x) => ids.has(x.controlId));
       g.circles = g.circles.filter((x) => ids.has(x.controlId));
       g.finishes = g.finishes.filter((x) => ids.has(x.controlId));
-      g.numbers = g.numbers.filter((x) => ids.has(x.controlId));
+      // Numerot vain niistä esiintymistä, joihin näytettävät välit liittyvät (sama rasti voi olla radalla useasti).
+      const nodes = new Set(g.legs.flatMap((l) => l.nodeKeys));
+      g.numbers = g.numbers.filter((x) => nodes.has(x.key));
     }
     const opacity = isActive ? 1 : 0.55;
     const st = (color: string) => ({ kind: 'stroke', color, widthPx: g.lineWidthPx, opacity });

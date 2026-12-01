@@ -9,7 +9,8 @@ import { DEFAULT_PDF_DPI, PDF_DPI_OPTIONS } from '../import/pdf';
 interface Props {
   initialFiles: File[];
   onClose: () => void;
-  onImport: (map: LoadedMap) => void;
+  /** Kartta ja kartan kanssa tuotavat ratatiedostot. */
+  onImport: (map: LoadedMap, courseFiles: File[]) => void;
 }
 
 const ACCEPT = '.jpg,.jpeg,.png,.gif,.webp,.pgw,.jgw,.pngw,.jpgw,.wld,.json,.kmz,.pdf,.ppen,.gpx,.xml';
@@ -60,13 +61,15 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
   const doImport = () => {
     if (preview.status !== 'ok') return;
     imported.current = true;
-    onImport(preview.map);
+    onImport(preview.map, plan.courses.map((c) => c.file));
   };
 
   const role = (f: ClassifiedFile) => {
     if (f === plan.map) return { label: 'Kartta', cls: 'badge-map', detail: mapDetail(f, preview) };
     if (f === plan.world) return { label: 'Kohdistus', cls: 'badge-geo', detail: 'World-tiedosto · liitetty karttakuvaan' };
     if (f === plan.json) return { label: 'Kohdistus', cls: 'badge-geo', detail: 'Kalibrointitiedosto' };
+    if (plan.courses.includes(f))
+      return { label: 'Radat', cls: 'badge-course', detail: `${f.ext === 'ppen' ? 'Purple Pen' : 'IOF XML'} · radat tuodaan kartan kanssa` };
     const ig = plan.ignored.find((i) => i.file === f);
     return { label: 'Ohitetaan', cls: 'badge-skip', detail: ig?.reason ?? '' };
   };
@@ -101,7 +104,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
               </button>
             </span>
             <div className="format-chips">
-              {['JPG', 'PNG', 'PDF', 'KMZ', 'PGW / JGW', 'JSON'].map((f) => (
+              {['JPG', 'PNG', 'PDF', 'KMZ', 'PGW / JGW', 'JSON', 'PPEN / XML'].map((f) => (
                 <span key={f}>{f}</span>
               ))}
             </div>
@@ -174,7 +177,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
           <span className="grow muted-2">Ei kohdistustiedostoja? Kartan voi kohdistaa pistepareilla tuonnin jälkeen.</span>
           <button className="btn-outline lg" onClick={onClose}>Peruuta</button>
           <button className="btn-accent lg" disabled={preview.status !== 'ok'} onClick={doImport}>
-            Tuo kartta
+            {plan.courses.length ? 'Tuo kartta ja radat' : 'Tuo kartta'}
           </button>
         </div>
       </div>
