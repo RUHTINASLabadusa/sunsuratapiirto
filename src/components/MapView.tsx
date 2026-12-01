@@ -18,7 +18,7 @@ import { inAndOut } from 'ol/easing';
 import { presentationLegs, legRoutes, shownLegKeys } from '../state/presentation';
 import { presentationView } from '../state/presentationView';
 import { courseGeometry, IOF_MM } from '../model/geometry';
-import { createCourseLayer, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
+import { createCourseLayer, createOverlayLayer, HANDLE_KINDS, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
 import { buildMarkupFeatures } from './markupLayer';
 import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
@@ -59,6 +59,7 @@ export function MapView({ state, dispatch }: Props) {
   zoomRef.current = state.zoom;
   const map = state.map;
   const course = useRef(createCourseLayer());
+  const overlay = useRef(createOverlayLayer());
   const stateRef = useRef<S>(state);
   stateRef.current = state;
   const ppm = map ? pxPerMm(state.project, map.georef ? metersPerPixel(map.georef, map.width, map.height) : null) : 1;
@@ -102,7 +103,7 @@ export function MapView({ state, dispatch }: Props) {
           if (!found || rank(h) > rank(found)) found = h;
           return rank(h) === 2 ? true : undefined;
         },
-        { hitTolerance: 6, layerFilter: (l) => l === course.current.layer },
+        { hitTolerance: 6, layerFilter: (l) => l === course.current.layer || l === overlay.current.layer },
       );
       return found;
     };
@@ -492,7 +493,7 @@ export function MapView({ state, dispatch }: Props) {
     });
     imageLayer.current = image;
     paperLayer.current = paper;
-    m.setLayers([paper, image, course.current.layer]);
+    m.setLayers([paper, image, course.current.layer, overlay.current.layer]);
     const view = new View({
       projection,
       center: [map.width / 2, map.height / 2],
@@ -537,6 +538,16 @@ export function MapView({ state, dispatch }: Props) {
   }, [state.mapOpacity, dim, map]);
 
   // Radat kartalle aina, kun ne tai valinta muuttuvat.
+  // Ratapainatuksen sekoitus ja peittävyys.
+  const overprint = state.project.overprint ?? 'normal';
+  const courseOpacity = state.project.courseOpacity ?? 1;
+  useEffect(() => {
+    const l = course.current.layer;
+    l.set('blend', overprint);
+    l.setOpacity(courseOpacity);
+    l.changed();
+  }, [overprint, courseOpacity]);
+
   // Kuvavienti: sisällön valinnat näkyvät heti esikatselussa.
   const ex = state.exportOpen ? state.exportOpts.content : null;
   useEffect(() => {
@@ -547,11 +558,18 @@ export function MapView({ state, dispatch }: Props) {
   const pr = state.presentation;
   useEffect(() => {
     if (!map) return;
-    const src = course.current.source;
+    const src = overlay.current.source;
+    const courseSrc = course.current.source;
     src.clear(true);
+    courseSrc.clear(true);
+    // Ratapainatus omalle tasolleen; kahvat ja valintakorostukset päälle peittävinä.
+    const addCourse = (fs: Feature[]) => {
+      courseSrc.addFeatures(fs.filter((f) => !HANDLE_KINDS.has(f.get('kind'))));
+      src.addFeatures(fs.filter((f) => HANDLE_KINDS.has(f.get('kind'))));
+    };
     if (ex) {
       const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
-      if (ex.courses) src.addFeatures(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false }));
+      if (ex.courses) addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false }));
       if (ex.routes) {
         const fs = buildRouteFeatures({ project: state.project, selection: null, draft: null, draftColor: '', ppm, height: map.height, mpp, editable: false, routeLeg: state.mode === 'reitit' ? state.routeLeg : null });
         src.addFeatures(ex.infoBoxes ? fs : fs.filter((f) => f.get('kind') !== 'info'));
@@ -563,7 +581,7 @@ export function MapView({ state, dispatch }: Props) {
       // Esitystila: puhdas näkymä ilman valintoja ja muokkauskahvoja.
       const legs = presentationLegs(state.project);
       const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
-      src.addFeatures(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr) } }));
+      addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr) } }));
       if (pr.leg !== null) {
         const routes = legRoutes(state.project, legs[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id));
         const project = { ...state.project, routes };
@@ -572,7 +590,7 @@ export function MapView({ state, dispatch }: Props) {
       src.addFeatures(buildMarkupFeatures({ project: state.project, selection: null, ppm, height: map.height }));
       return;
     }
-    src.addFeatures(
+    addCourse(
       buildCourseFeatures({
         project: state.project,
         selection: state.mode === 'reitit' ? (state.routeLeg ? { kind: 'leg', ...state.routeLeg } : null) : state.selection,

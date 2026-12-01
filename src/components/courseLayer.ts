@@ -144,7 +144,32 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** Muokkauskahvat ja valintakorostukset piirretään aina peittävinä ratapainatuksen päälle. */
+export const HANDLE_KINDS = new Set(['bend', 'halo', 'vertex', 'draft']);
+
+/**
+ * Ratapainatuksen taso. Oma className antaa tasolle oman canvasin, jolloin sille voi asettaa
+ * CSS:n mix-blend-moden (multiply) ja peittävyyden muuttamatta reittejä ja merkintöjä.
+ */
 export function createCourseLayer() {
+  const source = new VectorSource();
+  const layer = new VectorLayer({
+    source,
+    style: styleFn,
+    className: 'ol-layer course-overprint',
+    updateWhileAnimating: true,
+    updateWhileInteracting: true,
+  });
+  layer.on('prerender', (e) => {
+    const el = (e.context as CanvasRenderingContext2D | undefined)?.canvas?.parentElement;
+    const mode = layer.get('blend') === 'multiply' ? 'multiply' : 'normal';
+    if (el && el.style.mixBlendMode !== mode) el.style.mixBlendMode = mode;
+  });
+  return { layer, source };
+}
+
+/** Reittien, merkintöjen ja muokkauskahvojen taso ratapainatuksen päällä. */
+export function createOverlayLayer() {
   const source = new VectorSource();
   const layer = new VectorLayer({ source, style: styleFn, updateWhileAnimating: true, updateWhileInteracting: true });
   return { layer, source };

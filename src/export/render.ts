@@ -36,6 +36,8 @@ function compose(m: OlMap, width: number, height: number, dpr: number, backgroun
     const parent = canvas.parentElement as HTMLElement | null;
     const opacity = parent?.style.opacity || canvas.style.opacity || '';
     ctx.globalAlpha = opacity === '' ? 1 : Number(opacity);
+    // Ratapainatuksen multiply-tila (CSS mix-blend-mode) myös vietävään kuvaan.
+    ctx.globalCompositeOperation = parent?.style.mixBlendMode === 'multiply' ? 'multiply' : 'source-over';
     const tr = canvas.style.transform;
     const match = tr && tr.match(/^matrix\(([^(]*)\)$/);
     const matrix = match
@@ -47,6 +49,7 @@ function compose(m: OlMap, width: number, height: number, dpr: number, backgroun
     ctx.drawImage(canvas, 0, 0);
   });
   ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   return out;
 }

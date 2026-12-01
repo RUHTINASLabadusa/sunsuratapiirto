@@ -192,6 +192,32 @@ export function SidePanel({ state, dispatch }: Props) {
             />
             <span className="prop-value">{Math.round(p.symbolScale * 100)} %</span>
           </label>
+          <div className="prop-row">
+            <span className="prop-label">Ratapainatus</span>
+            <div className="segmented grow" role="group" aria-label="Ratapainatus">
+              <button className={(p.overprint ?? 'normal') === 'normal' ? 'is-active' : ''} onClick={() => edit({ ...p, overprint: 'normal' })}>
+                Peittävä
+              </button>
+              <button className={p.overprint === 'multiply' ? 'is-active' : ''} onClick={() => edit({ ...p, overprint: 'multiply' })}>
+                Multiply
+              </button>
+            </div>
+          </div>
+          <label className="prop-row">
+            <span className="prop-label">Radan peittävyys</span>
+            <input
+              type="range"
+              className="range grow"
+              min={20}
+              max={100}
+              value={Math.round((p.courseOpacity ?? 1) * 100)}
+              style={{ ['--fill' as string]: `${(((p.courseOpacity ?? 1) * 100 - 20) / 80) * 100}%` }}
+              onChange={(e) => edit({ ...p, courseOpacity: Number(e.target.value) / 100 }, false)}
+              aria-label="Radan peittävyys"
+            />
+            <span className="prop-value">{Math.round((p.courseOpacity ?? 1) * 100)} %</span>
+          </label>
+          <span className="muted small">Multiply sekoittaa radan karttaan kuin painettu ylipainatus: kartan mustat ja ruskeat näkyvät radan läpi.</span>
           <button className={map.georef ? 'chip-btn' : 'btn-accent'} onClick={() => dispatch({ type: 'openGeoref' })}>
             {map.georef ? 'Muuta kohdistusta' : 'Kohdista pistepareilla'}
           </button>

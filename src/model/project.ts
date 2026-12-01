@@ -60,7 +60,13 @@ export interface ProjectData {
   markups?: import('./markups').Markup[];
   /** Kaikki rastit -näkymä: näytetään kaikki rastit ilman ratoja. */
   showAll?: boolean;
+  /** Ratapainatuksen sekoitus: peittävä (normal) tai multiply, kuten Purple Penin ylipainatusefekti. */
+  overprint?: OverprintMode;
+  /** Ratapainatuksen peittävyys 0–1 (oletus 1). */
+  courseOpacity?: number;
 }
+
+export type OverprintMode = 'normal' | 'multiply';
 
 export const IOF_PURPLE = '#A62C91';
 
