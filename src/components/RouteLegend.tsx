@@ -1,6 +1,6 @@
 import type { Action, AppState } from '../state/store';
 import { metersPerPixel } from '../geo/georef';
-import { diffToShortest, polylineLengthPx } from '../model/routes';
+import { climbText, diffToShortest, polylineLengthPx } from '../model/routes';
 import { formatNumber } from '../format';
 import { shownRoutes } from './routeLayer';
 import type { LegendItem } from '../export/render';
@@ -27,7 +27,8 @@ export function legendItems(state: AppState): (LegendItem & { id: string })[] {
   const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
   return routes.map((r) => {
     const diff = diffToShortest(p, r);
-    const meta = mpp ? `${formatNumber(polylineLengthPx(r.points) * mpp)} m${diff !== null ? (diff < 0.5 ? ' · lyhin' : ` · +${formatNumber(diff, 0)} %`) : ''}` : null;
+    const climb = climbText(r);
+    const meta = mpp ? `${formatNumber(polylineLengthPx(r.points) * mpp)} m${diff !== null ? (diff < 0.5 ? ' · lyhin' : ` · +${formatNumber(diff, 0)} %`) : ''}${climb ? ` · ${climb}` : ''}` : null;
     return { id: r.id, name: r.name, color: r.color, meta };
   });
 }

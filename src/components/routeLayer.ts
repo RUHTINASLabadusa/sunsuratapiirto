@@ -4,7 +4,7 @@ import PointGeom from 'ol/geom/Point';
 import type { Point } from '../geo/affine';
 import { pixelToOl } from '../geo/pixel';
 import type { ProjectData } from '../model/project';
-import { diffToShortest, polylineLengthPx, routesOf, type Route } from '../model/routes';
+import { climbText, diffToShortest, polylineLengthPx, routesOf, type Route } from '../model/routes';
 import { formatNumber } from '../format';
 import { truncatePolyline } from '../model/polyline';
 import type { Selection } from '../state/store';
@@ -24,13 +24,14 @@ interface Args {
   progress?: Record<string, number>;
 }
 
-/** Tietolaatikon teksti: nimi, pituus ja ero lyhimpään. */
+/** Tietolaatikon teksti: nimi, pituus, ero lyhimpään sekä nousu ja lasku. */
 export function routeInfoText(p: ProjectData, r: Route, mpp: number | null): string {
   if (!mpp) return r.name;
   const m = polylineLengthPx(r.points) * mpp;
   const diff = diffToShortest(p, r);
   const d = diff === null ? '' : diff < 0.5 ? ' · lyhin' : ` · +${formatNumber(diff, 0)} %`;
-  return `${r.name}\n${formatNumber(m)} m${d}`;
+  const climb = climbText(r);
+  return `${r.name}\n${formatNumber(m)} m${d}${climb ? `\n${climb}` : ''}`;
 }
 
 /** Näkyvät reitit (reitinvalintatilassa valitun rastivälin reitit). */

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { Action, AppState } from '../state/store';
 import type { ProjectData } from '../model/project';
-import { ROUTE_COLORS, diffToShortest, midpoint, polylineLengthPx, removeRoute, routesOf, updateRoute, type Route } from '../model/routes';
+import { ROUTE_COLORS, climbText, diffToShortest, midpoint, polylineLengthPx, removeRoute, routesOf, updateRoute, type Route } from '../model/routes';
 import { controlLabels, courseGraph } from '../model/forks';
 import { formatNumber } from '../format';
 import { finishRoute } from '../state/routeDraft';
 import { ColorField } from './ColorField';
 import { EyeClosed, EyeOpen } from './icons';
+import { getMmlKey } from '../georef/background';
 
 interface Props {
   state: AppState;
@@ -67,6 +68,9 @@ export function RoutePanel({ state, dispatch, mpp }: Props) {
             </div>
           </div>
         )}
+        {routes.length > 0 && state.map?.georef && !getMmlKey() && (
+          <p className="empty-text">Nousu ja lasku lasketaan MML:n korkeusmallista, kun kohdistusikkunaan on tallennettu MML-avain.</p>
+        )}
         {routes.length === 0 && !draft && (
           <p className="empty-text">
             {leg
@@ -107,6 +111,7 @@ export function RoutePanel({ state, dispatch, mpp }: Props) {
                   <span className="muted small">
                     {len(r) ? ` · ${len(r)}` : ''}
                     {diff !== null ? (diff < 0.5 ? ' · lyhin' : ` · +${formatNumber(diff, 0)} %`) : ''}
+                    {r.climb ? ` · ${climbText(r)}` : ''}
                   </span>
                 </span>
               )}

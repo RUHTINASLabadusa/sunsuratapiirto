@@ -12,6 +12,7 @@ import { removeGap } from './model/gaps';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { presentationKey } from './state/presentation';
 import { useProjectFile } from './project/useProjectFile';
+import { useRouteClimbs } from './state/climbs';
 import { isProjectFile } from './project/file';
 import { Notice } from './components/Notice';
 import { TopBar } from './components/TopBar';
@@ -27,6 +28,7 @@ const EXPORT_KEYS = ['closeOverlays', 'toggleShortcuts', 'fit', 'zoomIn', 'zoomO
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  useRouteClimbs(state, dispatch);
   const georefOpenRef = useRef(false);
   georefOpenRef.current = state.georefOpen;
   const stateRef = useRef<AppState>(state);
