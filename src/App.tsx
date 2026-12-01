@@ -3,7 +3,8 @@ import { initialState, reducer, type AppState } from './state/store';
 import { deleteControl, removeFromCourse, setLegBends } from './model/project';
 import { removeRoute, updateRoute } from './model/routes';
 import { removeMarkup } from './model/markups';
-import { finishRoute } from './state/routeDraft';
+import { finishCurve, finishRoute } from './state/routeDraft';
+import { removeGap } from './model/gaps';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { presentationKey } from './state/presentation';
 import { useProjectFile } from './project/useProjectFile';
@@ -68,6 +69,14 @@ export function App() {
         else dispatch({ type: 'setRouteDraft', points: draft.length > 1 ? draft.slice(0, -1) : null });
         return;
       }
+      // Keskeneräinen korostuskäyrä: Enter päättää avoimena käyränä, Backspace poistaa viimeisen pisteen.
+      const curve = stateRef.current.curveDraft;
+      if (curve && (e.key === 'Enter' || e.key === 'Backspace')) {
+        e.preventDefault();
+        if (e.key === 'Enter') finishCurve(stateRef.current, dispatch, false);
+        else dispatch({ type: 'setCurveDraft', points: curve.length > 1 ? curve.slice(0, -1) : null });
+        return;
+      }
       // Delete ja Backspace poistavat valitun kohteen.
       if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey) {
         const st = stateRef.current;
@@ -81,6 +90,8 @@ export function App() {
           if (r && sel.vertex !== undefined && r.points.length > 2) {
             dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points: r.points.filter((_, i) => i !== sel.vertex) }), selection: { kind: 'route', id: r.id } });
           } else dispatch({ type: 'edit', project: removeRoute(st.project, sel.id), selection: null });
+        } else if (sel.kind === 'gap') {
+          dispatch({ type: 'edit', project: removeGap(st.project, sel.controlId, sel.index), selection: { kind: 'control', id: sel.controlId } });
         } else if (sel.kind === 'control') {
           dispatch({ type: 'edit', project: st.project.showAll ? deleteControl(st.project, sel.id) : removeFromCourse(st.project, sel.id), selection: null });
         } else {

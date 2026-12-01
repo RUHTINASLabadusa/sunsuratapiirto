@@ -6,7 +6,7 @@ import PointGeom from 'ol/geom/Point';
 import type { Point } from '../geo/affine';
 import { pixelToOl } from '../geo/pixel';
 import type { ProjectData } from '../model/project';
-import { arrowHead, arrowPoints, markupsOf } from '../model/markups';
+import { arrowHead, arrowPoints, markupsOf, smoothCurve, MARKUP_DEFAULTS } from '../model/markups';
 import type { Selection } from '../state/store';
 import type { HitInfo } from './courseLayer';
 
@@ -15,10 +15,12 @@ interface Args {
   selection: Selection;
   ppm: number;
   height: number;
+  /** Keskeneräisen korostuskäyrän pisteet. */
+  draft?: Point[] | null;
 }
 
 /** Teksti-, nuoli- ja korostusmerkinnät kartalle (radan ja reittien päälle). */
-export function buildMarkupFeatures({ project, selection, ppm, height }: Args): Feature[] {
+export function buildMarkupFeatures({ project, selection, ppm, height, draft }: Args): Feature[] {
   const out: Feature[] = [];
   const ol = (p: Point) => pixelToOl(p, height);
   const push = (geom: CircleGeom | LineString | Polygon | PointGeom, props: Record<string, unknown>, hit?: HitInfo) => {
@@ -51,6 +53,14 @@ export function buildMarkupFeatures({ project, selection, ppm, height }: Args): 
         push(new PointGeom(ol(a)), { kind: 'bend' }, { role: 'mhandle', markupId: m.id, handle: 0, active: true });
         push(new PointGeom(ol(b)), { kind: 'bend' }, { role: 'mhandle', markupId: m.id, handle: 1, active: true });
       }
+    } else if (m.kind === 'curve') {
+      const pts = m.points ?? [m.pos];
+      const closed = !!m.closed && pts.length >= 3;
+      const path = smoothCurve(pts, closed).map(ol);
+      if (sel) push(new LineString(path), { kind: 'halo', widthPx: Math.max(w, 0.4 * ppm) * 0.6 });
+      if (closed) push(new Polygon([path]), { kind: 'mfill', color: m.color, opacity: m.fillOpacity ?? 0 }, hit);
+      push(new LineString(path), { kind: 'mstroke', ...base, widthPx: w }, hit);
+      if (sel) pts.forEach((q, i) => push(new PointGeom(ol(q)), { kind: 'vertex', color: m.color }, { role: 'mhandle', markupId: m.id, handle: 10 + i, active: true }));
     } else {
       const r = m.radius ?? 10;
       if (sel) push(new CircleGeom(ol(m.pos), r), { kind: 'halo', widthPx: w * 0.6 });
@@ -58,6 +68,12 @@ export function buildMarkupFeatures({ project, selection, ppm, height }: Args): 
       push(new CircleGeom(ol(m.pos), r), { kind: 'mstroke', ...base, widthPx: w }, hit);
       if (sel) push(new PointGeom(ol([m.pos[0] + r, m.pos[1]])), { kind: 'bend' }, { role: 'mhandle', markupId: m.id, handle: 2, active: true });
     }
+  }
+  if (draft && draft.length) {
+    const color = [...markupsOf(project)].reverse().find((m) => m.kind === 'curve')?.color ?? MARKUP_DEFAULTS.curve.color;
+    if (draft.length > 1) push(new LineString(smoothCurve(draft, false).map(ol)), { kind: 'draft', color, widthPx: 0.7 * ppm });
+    // Ensimmäinen piste isompana: sen klikkaus sulkee käyrän alueeksi.
+    draft.forEach((q, i) => push(new PointGeom(ol(q)), { kind: 'vertex', color, selected: i === 0 && draft.length >= 3 }));
   }
   return out;
 }

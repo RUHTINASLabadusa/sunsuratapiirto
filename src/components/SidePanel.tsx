@@ -27,6 +27,7 @@ import { ForkPanel } from './ForkPanel';
 import { RoutePanel } from './RoutePanel';
 import { MarkupPanel } from './MarkupPanel';
 import { EyeClosed, EyeOpen } from './icons';
+import { clearGaps, removeGap } from '../model/gaps';
 
 const TOOL_HINTS: Record<string, string> = {
   valitse: 'Klikkaa rastia tai rastiväliä valitaksesi sen. Rasteja ja kulmapisteitä voi siirtää vetämällä.',
@@ -38,7 +39,7 @@ const TOOL_HINTS: Record<string, string> = {
   gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
   teksti: 'Klikkaa kartalle tekstin paikka ja kirjoita teksti sivupaneeliin. Olemassa olevan tekstin klikkaus valitsee sen.',
   nuoli: 'Vedä kartalla nuolen alusta kärkeen. Pelkkä klikkaus tekee oletuspituisen nuolen.',
-  korostus: 'Vedä keskipisteestä ulospäin. Pelkkä klikkaus tekee oletuskokoisen ympyrän.',
+  korostus: 'Klikkaa käyrän pisteet kartalle. Alkupisteen klikkaus sulkee käyrän alueeksi; Enter tai kaksoisklikkaus päättää avoimena käyränä. Backspace poistaa viimeisen pisteen.',
 };
 
 export const COURSE_COLORS = [IOF_PURPLE, '#F63A64', '#EC058B', '#FF6E3E', '#00A14D', '#00A17D', '#3D5AFE', '#1FA9E8', '#140B0E'];
@@ -215,9 +216,34 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   const sel = state.selection;
   const course = activeCourse(p);
   const edit = (project: ProjectData, selection?: AppState['selection']) => dispatch({ type: 'edit', project, selection });
+  // Katkon valinta näyttää saman rastin paneelin.
+  const ctrlId = sel?.kind === 'control' ? sel.id : sel?.kind === 'gap' ? sel.controlId : null;
+  const gapRow = (id: string) => {
+    const gaps = p.controls[id]?.gaps ?? [];
+    if (p.controls[id]?.kind === 'start') return null;
+    return (
+      <div className="gap-box">
+        <div className="prop-row">
+          <span className="prop-label">Ympyrän katkot</span>
+          <span className="grow">{gaps.length ? `${gaps.length} kpl` : 'Ei katkoja'}</span>
+          {sel?.kind === 'gap' && (
+            <button className="chip-btn" onClick={() => edit(removeGap(p, id, sel.index), { kind: 'control', id })}>
+              Poista valittu
+            </button>
+          )}
+          {gaps.length > 0 && (
+            <button className="chip-btn" onClick={() => edit(clearGaps(p, id), { kind: 'control', id })}>
+              Poista kaikki
+            </button>
+          )}
+        </div>
+        <span className="muted small">Alt+klikkaus ympyrään tekee katkon siihen kohtaan. Katkon päitä voi vetää kehää pitkin.</span>
+      </div>
+    );
+  };
 
   if (p.showAll) {
-    const c = sel?.kind === 'control' ? p.controls[sel.id] : undefined;
+    const c = ctrlId ? p.controls[ctrlId] : undefined;
     if (!c) {
       return (
         <section className="panel-section">
@@ -250,6 +276,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           />
         </label>
         <span className="muted small">{usedOn.length > 0 ? `Radoilla: ${usedOn.map((x) => x.name).join(', ')}` : 'Ei millään radalla'}</span>
+        {gapRow(c.id)}
         <button className="chip-btn danger" onClick={() => edit(deleteControl(p, c.id), null)}>
           Poista rasti kaikilta radoilta (Delete)
         </button>
@@ -258,8 +285,8 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   }
   if (!course) return null;
 
-  if (sel?.kind === 'control' && p.controls[sel.id]) {
-    const c = p.controls[sel.id];
+  if (ctrlId && p.controls[ctrlId]) {
+    const c = p.controls[ctrlId];
     const g = courseGraph(p, course);
     const title = c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${controlLabels(p, g, c.id)}`;
     const usedCount = p.courses.filter((x) => courseControlIds(x).includes(c.id)).length;
@@ -285,6 +312,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
         <span className="muted small">
           {usedCount > 1 ? `Käytössä ${usedCount} radalla` : 'Vain tällä radalla'}
         </span>
+        {gapRow(c.id)}
         {Object.keys(course.numberOffsets ?? {}).some((k) => k.startsWith(`${c.id}|`)) && (
           <button className="chip-btn" onClick={() => edit(resetNumberOffsets(p, course.id, c.id))}>
             Palauta numeron automaattinen paikka

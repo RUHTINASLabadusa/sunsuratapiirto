@@ -13,6 +13,7 @@ export type Selection =
   | { kind: 'bend'; courseId: string; key: string; index: number }
   | { kind: 'route'; id: string; vertex?: number }
   | { kind: 'markup'; id: string }
+  | { kind: 'gap'; controlId: string; index: number }
   | null;
 
 const HISTORY_LIMIT = 200;
@@ -58,6 +59,8 @@ export interface AppState {
   diagramHeight: number;
   /** Keskeneräinen reitinvalinta (R-työkalu). */
   routeDraft: Point[] | null;
+  /** Keskeneräinen korostuskäyrä (Korostus-työkalu). */
+  curveDraft: Point[] | null;
   /** Rastiväli, jonka reitinvalintoja käsitellään (null = ei rastiväliä). */
   routeLeg: { courseId: string; key: string } | null;
   /** Esitystila (null = muokkausnäkymä). */
@@ -99,6 +102,7 @@ export const initialState: AppState = {
   diagramOpen: false,
   diagramHeight: 230,
   routeDraft: null,
+  curveDraft: null,
   routeLeg: null,
   presentation: null,
   presentPrefs: {},
@@ -144,6 +148,7 @@ export type Action =
   | { type: 'toggleDiagram'; open?: boolean }
   | { type: 'setDiagramHeight'; height: number }
   | { type: 'setRouteDraft'; points: Point[] | null }
+  | { type: 'setCurveDraft'; points: Point[] | null }
   | { type: 'setRouteLeg'; leg: AppState['routeLeg'] }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -183,7 +188,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'setTool': {
       const base = action.mode ? switchMode(state, action.mode) : state;
       if (!isToolInMode(action.tool, base.mode)) return state;
-      return { ...base, tool: action.tool, lastTool: { ...base.lastTool, [base.mode]: action.tool } };
+      return { ...base, tool: action.tool, lastTool: { ...base.lastTool, [base.mode]: action.tool }, curveDraft: action.tool === 'korostus' ? base.curveDraft : null };
     }
     case 'toggleAnimation':
       return { ...state, animation: !state.animation };
@@ -210,7 +215,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
       if (state.exportOpen && !state.shortcutsOpen) return { ...state, exportOpen: false };
-      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null, routeDraft: null };
+      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null, routeDraft: null, curveDraft: null };
       return { ...state, shortcutsOpen: false, importDialog: null };
     case 'openImport':
       return { ...state, shortcutsOpen: false, importDialog: { files: action.files ?? [] } };
@@ -268,6 +273,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, target: action.target };
     case 'setRouteDraft':
       return { ...state, routeDraft: action.points };
+    case 'setCurveDraft':
+      return { ...state, curveDraft: action.points };
     case 'setRouteLeg':
       return { ...state, routeLeg: action.leg };
     case 'setDiagramHeight':

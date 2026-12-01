@@ -374,3 +374,4 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .restore-btn:hover { border-color: var(--accent); }
 .notice { position: fixed; left: 50%; top: 68px; transform: translateX(-50%); z-index: 60; padding: 8px 16px; border-radius: 10px; background: var(--raised-2); border: 1px solid var(--border-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 14px; pointer-events: none; }
 .notice.is-error { border-color: var(--accent); color: var(--accent-soft); }
+.gap-box { display: flex; flex-direction: column; gap: 4px; }

@@ -23,7 +23,9 @@ import { buildRouteFeatures } from './routeLayer';
 import { buildMarkupFeatures } from './markupLayer';
 import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
 import { updateRoute } from '../model/routes';
-import { finishRoute } from '../state/routeDraft';
+import { finishCurve, finishRoute } from '../state/routeDraft';
+import { addGap, angleOf, moveGapEnd } from '../model/gaps';
+import { pixelToOl } from '../geo/pixel';
 import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
@@ -120,14 +122,23 @@ export function MapView({ state, dispatch }: Props) {
         if ((e.originalEvent as PointerEvent).button !== 0) return false;
         if ((e.originalEvent as PointerEvent).altKey) return false;
         const h = hitAt(e.pixel);
-        // Nuoli ja korostusympyrä piirretään vetämällä.
-        if ((st.tool === 'nuoli' || st.tool === 'korostus') && st.map && h?.role !== 'mhandle') {
+        // Nuoli piirretään vetämällä.
+        if (st.tool === 'nuoli' && st.map && h?.role !== 'mhandle') {
           const pos = toPx(e.coordinate);
           dispatch({ type: 'beginGesture' });
-          const r = st.tool === 'nuoli' ? addMarkup(st.project, 'arrow', pos, { end: pos }) : addMarkup(st.project, 'circle', pos, { radius: 0.5 });
+          const r = addMarkup(st.project, 'arrow', pos, { end: pos });
           dispatch({ type: 'edit', project: r.project, selection: { kind: 'markup', id: r.id }, history: false });
-          dragging = { role: 'mhandle', markupId: r.id, handle: st.tool === 'nuoli' ? 1 : 2, active: true };
+          dragging = { role: 'mhandle', markupId: r.id, handle: 1, active: true };
           newMarkup = { id: r.id, start: pos };
+          return true;
+        }
+        // Korostuskäyrää piirrettäessä klikkaukset lisäävät pisteitä (karttaa voi silti siirtää vetämällä).
+        if (st.curveDraft) return false;
+        // Rastiympyrän katkon pään veto.
+        if (h?.role === 'gap' && h.controlId !== undefined && h.gapIndex !== undefined) {
+          dragging = h;
+          dispatch({ type: 'beginGesture' });
+          dispatch({ type: 'select', selection: { kind: 'gap', controlId: h.controlId, index: h.gapIndex } });
           return true;
         }
         if (h && (h.role === 'markup' || h.role === 'mhandle')) {
@@ -155,9 +166,19 @@ export function MapView({ state, dispatch }: Props) {
           if (dragging.role === 'markup') {
             patch = moveMarkup(mk, [pos[0] - lastPos[0], pos[1] - lastPos[1]]);
             lastPos = pos;
+          } else if ((dragging.handle ?? 0) >= 10) {
+            const i = dragging.handle! - 10;
+            patch = { points: (mk.points ?? []).map((q, k) => (k === i ? pos : q)), pos: i === 0 ? pos : mk.pos };
           } else if (dragging.handle === 2) patch = { radius: Math.max(1, Math.hypot(pos[0] - mk.pos[0], pos[1] - mk.pos[1])) };
           else patch = dragging.handle === 0 ? { pos, rotation: 0, end: arrowPoints(mk)[1] } : { end: pos, rotation: 0, pos: arrowPoints(mk)[0] };
           dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, patch), selection: { kind: 'markup', id: mk.id }, history: false });
+          return;
+        }
+        if (dragging.role === 'gap' && dragging.controlId && dragging.gapIndex !== undefined) {
+          const c = st.project.controls[dragging.controlId];
+          if (!c) return;
+          const next = moveGapEnd(st.project, c.id, dragging.gapIndex, dragging.handle === 1 ? 1 : 0, angleOf(c.pos, pos));
+          dispatch({ type: 'edit', project: next, selection: { kind: 'gap', controlId: c.id, index: dragging.gapIndex }, history: false });
           return;
         }
         if ((dragging.role === 'vertex' || dragging.role === 'info') && dragging.routeId) {
@@ -243,9 +264,24 @@ export function MapView({ state, dispatch }: Props) {
         dispatch({ type: 'select', selection: null });
       }
     };
-    m.on('dblclick', () => {
+    // Kaksoisklikkaus päättää piirron vain, jos molemmat klikkaukset osuivat samaan kohtaan;
+    // nopeat klikkaukset eri kohtiin ovat tavallisia pisteitä.
+    // OL laukaisee dblclickin mille tahansa kahdelle nopealle klikkaukselle, joten päätetään vain,
+    // jos kaksoisklikkaus osui viimeisen pisteen kohdalle. Tila ei välttämättä ole vielä päivittynyt
+    // toisen klikkauksen jälkeen, joten verrataan tapahtuman kohtaan; cleanPoints poistaa tuplapisteen.
+    const nearLast = (pts: [number, number][] | null, pixel: number[]) => {
       const st = stateRef.current;
-      if (st.mode === 'reitit' && st.routeDraft) finishRoute(stateRef.current, dispatch);
+      if (!pts || pts.length < 1 || !st.map) return false;
+      const a = m.getPixelFromCoordinate(pixelToOl(pts[pts.length - 1], st.map.height));
+      return !!a && Math.hypot(a[0] - pixel[0], a[1] - pixel[1]) <= 8;
+    };
+    m.on('dblclick', (e) => {
+      const st = stateRef.current;
+      if (st.curveDraft) {
+        if (nearLast(st.curveDraft, e.pixel)) finishCurve(st, dispatch, false);
+        return;
+      }
+      if (st.mode === 'reitit' && st.routeDraft && nearLast(st.routeDraft, e.pixel)) finishRoute(st, dispatch);
     });
 
     // Klikkaus: piirtotyökalut ja valinta.
@@ -263,7 +299,38 @@ export function MapView({ state, dispatch }: Props) {
           }
           return;
         }
-        if (st.tool === 'nuoli' || st.tool === 'korostus') return;
+        if (st.tool === 'korostus') {
+          const draft = st.curveDraft;
+          // Alkupisteen klikkaus (vähintään kolme pistettä) sulkee käyrän alueeksi.
+          if (draft && draft.length >= 3) {
+            const first = m.getPixelFromCoordinate(pixelToOl(draft[0], st.map.height));
+            if (first && Math.hypot(first[0] - e.pixel[0], first[1] - e.pixel[1]) <= 10) {
+              finishCurve(st, dispatch, true);
+              return;
+            }
+          }
+          if (!draft && (h?.role === 'markup' || h?.role === 'mhandle')) {
+            dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
+            return;
+          }
+          dispatch({ type: 'setCurveDraft', points: [...(draft ?? []), pos] });
+          if (!draft) dispatch({ type: 'select', selection: null });
+          return;
+        }
+        if (st.tool === 'nuoli') return;
+        // Alt+klikkaus korostuskäyrälle lisää pisteen.
+        const alt0 = (e.originalEvent as MouseEvent).altKey;
+        if (alt0 && h?.role === 'markup' && h.markupId) {
+          const mk = (st.project.markups ?? []).find((x) => x.id === h.markupId);
+          if (mk?.kind === 'curve' && mk.points) {
+            const pts = mk.closed ? [...mk.points, mk.points[0]] : mk.points;
+            const near = nearestSegment(pts, pos);
+            const points = [...mk.points];
+            points.splice(near.segment + 1, 0, near.point);
+            dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, { points }), selection: { kind: 'markup', id: mk.id } });
+            return;
+          }
+        }
         if (h?.role === 'markup' || h?.role === 'mhandle') {
           dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
           return;
@@ -281,6 +348,18 @@ export function MapView({ state, dispatch }: Props) {
       const alt = (e.originalEvent as MouseEvent).altKey;
       const p = st.project;
       const sel = st.selection;
+
+      // Alt+klikkaus rastiympyrään lisää katkon klikatun kohdan suuntaan.
+      if (alt && h?.role === 'control' && h.controlId && p.controls[h.controlId]) {
+        const c = p.controls[h.controlId];
+        const r = addGap(p, c.id, angleOf(c.pos, pos));
+        dispatch({ type: 'edit', project: r.project, selection: { kind: 'gap', controlId: c.id, index: r.index } });
+        return;
+      }
+      if (h?.role === 'gap' && h.controlId && h.gapIndex !== undefined) {
+        dispatch({ type: 'select', selection: { kind: 'gap', controlId: h.controlId, index: h.gapIndex } });
+        return;
+      }
 
       // Alt+klikkaus rastiväliin lisää kulmapisteen kaikilla työkaluilla.
       if (alt && h?.role === 'leg' && h.active && h.courseId && h.key) {
@@ -383,8 +462,8 @@ export function MapView({ state, dispatch }: Props) {
         el.style.cursor = '';
         return;
       }
-      const h = st.mode === 'rata' ? hitAt(e.pixel) : undefined;
-      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle'].includes(h.role)) el.style.cursor = 'move';
+      const h = st.mode === 'rata' || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? hitAt(e.pixel) : undefined;
+      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap'].includes(h.role)) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
       else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
     });
@@ -516,8 +595,8 @@ export function MapView({ state, dispatch }: Props) {
         routeLeg: state.mode === 'reitit' ? state.routeLeg : null,
       }),
     );
-    src.addFeatures(buildMarkupFeatures({ project: state.project, selection: state.selection, ppm, height: map.height }));
-  }, [state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm, pr, ex]);
+    src.addFeatures(buildMarkupFeatures({ project: state.project, selection: state.selection, ppm, height: map.height, draft: state.curveDraft }));
+  }, [state.curveDraft, state.project, state.selection, state.tool, state.mode, state.routeDraft, state.routeLeg, map, ppm, pr, ex]);
 
   // Esitystila: näkymä siirtyy sulavasti rastivälille. Muokkausnäkymä palautetaan poistuttaessa.
   const presenting = pr !== null;
