@@ -3,6 +3,8 @@ import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
 import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
+import { climbSignature } from '../geo/elevation';
+import type { RouteClimb } from '../model/routes';
 import type { OpenedProject } from '../project/file';
 import { DEFAULT_EXPORT, nearestLongSide, type CropRect, type ExportContent, type ExportOptions } from '../export/options';
 import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
@@ -142,6 +144,8 @@ export type Action =
   | { type: 'setGeoref'; georef: Georef }
   /** Muutos ratoihin. history=false vedon aikana, jolloin historiaan menee vain vedon alku. */
   | { type: 'edit'; project: ProjectData; selection?: Selection; history?: boolean }
+  /** Korkeusmallista lasketut nousut (null poistaa vanhentuneen). Ei kumoushistoriaan. */
+  | { type: 'setRouteClimbs'; climbs: Record<string, RouteClimb | null> }
   | { type: 'beginGesture' }
   | { type: 'endGesture' }
   | { type: 'select'; selection: Selection }
@@ -254,6 +258,28 @@ export function reducer(state: AppState, action: Action): AppState {
         selection: action.selection !== undefined ? action.selection : state.selection,
         saved: false,
       };
+    }
+    case 'setRouteClimbs': {
+      const routes = state.project.routes;
+      if (!routes) return state;
+      let changed = false;
+      const next = routes.map((r) => {
+        if (!(r.id in action.climbs)) return r;
+        const c = action.climbs[r.id];
+        if (c === null) {
+          if (!r.climb) return r;
+          changed = true;
+          const { climb: _old, ...rest } = r;
+          return rest;
+        }
+        // Reittiä on muutettu haun aikana: tulos ei enää koske sitä.
+        const g = state.map?.georef;
+        if (!g || climbSignature(g, r.points) !== c.sig) return r;
+        if (r.climb && r.climb.sig === c.sig && r.climb.up === c.up && r.climb.down === c.down) return r;
+        changed = true;
+        return { ...r, climb: c };
+      });
+      return changed ? { ...state, project: { ...state.project, routes: next }, saved: false } : state;
     }
     case 'beginGesture':
       return { ...state, gestureStart: state.project };

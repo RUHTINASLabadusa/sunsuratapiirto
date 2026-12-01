@@ -19,6 +19,19 @@ export interface Route {
   infoVisible: boolean;
   /** Käsin siirretyn tietolaatikon paikka kuvapikseleinä. */
   infoPos?: Point;
+  /** Nousu ja lasku MML:n korkeusmallista; sig kertoo, mille reitin muodolle ja kohdistukselle ne laskettiin. */
+  climb?: RouteClimb;
+}
+
+export interface RouteClimb {
+  sig: string;
+  up: number;
+  down: number;
+}
+
+/** "↑ 35 m ↓ 20 m" tai tyhjä, jos nousuja ei ole laskettu. */
+export function climbText(r: Route): string {
+  return r.climb ? `↑ ${r.climb.up} m ↓ ${r.climb.down} m` : '';
 }
 
 /** SunSu-paletti reitinvalintojen oletusväreiksi. */
