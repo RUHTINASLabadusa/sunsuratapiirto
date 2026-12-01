@@ -1,6 +1,14 @@
 /** Suomalainen lukumuoto: välilyönti tuhaterottimena, pilkku desimaalina. */
+// toLocaleString luo jokaisella kutsulla uuden muotoilijan, mikä on hidasta, kun karttakohteita
+// rakennetaan uudelleen jokaisella hiiren liikkeellä. Muotoilijat luodaan siksi kerran.
+const formatters = new Map<number, Intl.NumberFormat>();
 export function formatNumber(n: number, decimals = 0): string {
-  return n.toLocaleString('fi-FI', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).replace(/−/g, '−');
+  let f = formatters.get(decimals);
+  if (!f) {
+    f = new Intl.NumberFormat('fi-FI', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    formatters.set(decimals, f);
+  }
+  return f.format(n);
 }
 
 export function formatBytes(bytes: number): string {
