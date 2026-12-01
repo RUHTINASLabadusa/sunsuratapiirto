@@ -1,5 +1,5 @@
-import { applyAffine, type Affine, type Point } from './affine';
-import { haversine, toLonLat, type Crs } from './crs';
+import { applyAffine, invertAffine, type Affine, type Point } from './affine';
+import { fromLonLat, haversine, toLonLat, type Crs } from './crs';
 
 export interface Georef {
   affine: Affine;
@@ -10,6 +10,13 @@ export interface Georef {
 
 export function pixelToLonLat(g: Georef, p: Point): Point {
   return toLonLat(applyAffine(g.affine, p), g.crs);
+}
+
+/** Tekee muuntimen [lon, lat] → kuvapikselit (esim. GPX-pisteille). */
+export function lonLatToPixelFn(g: Georef): ((p: Point) => Point) | null {
+  const inv = invertAffine(g.affine);
+  if (!inv) return null;
+  return (p) => applyAffine(inv, fromLonLat(p, g.crs));
 }
 
 /** Pikselin keskimääräinen koko maastossa metreinä. */

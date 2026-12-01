@@ -25,6 +25,7 @@ import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge
 import { ColorField } from './ColorField';
 import { ForkPanel } from './ForkPanel';
 import { RoutePanel } from './RoutePanel';
+import { TrackPanel } from './TrackPanel';
 import { MarkupPanel } from './MarkupPanel';
 import { EyeClosed, EyeOpen } from './icons';
 import { clearGaps, removeGap } from '../model/gaps';
@@ -36,7 +37,7 @@ const TOOL_HINTS: Record<string, string> = {
   maali: 'Klikkaa kartalle maalin paikka.',
   hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
   reitti: 'Klikkaa reitin pisteet kartalle. Rastin kohdalla piste napsahtaa rastin keskelle. Enter tai kaksoisklikkaus päättää reitin.',
-  gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa.',
+  gpx: 'Tuo GPX-tiedosto ja rajaa siitä näytettävä osa: klikkaa valittua reittiä ensin alun ja sitten lopun kohdalta tai vedä kahvoja.',
   teksti: 'Klikkaa kartalle tekstin paikka ja kirjoita teksti sivupaneeliin. Olemassa olevan tekstin klikkaus valitsee sen.',
   nuoli: 'Vedä kartalla nuolen alusta kärkeen. Pelkkä klikkaus tekee oletuspituisen nuolen.',
   korostus: 'Klikkaa käyrän pisteet kartalle. Alkupisteen klikkaus sulkee käyrän alueeksi; Enter tai kaksoisklikkaus päättää avoimena käyränä. Backspace poistaa viimeisen pisteen.',
@@ -137,7 +138,10 @@ export function SidePanel({ state, dispatch }: Props) {
           )}
         </section>
       ) : (
-        <RoutePanel state={state} dispatch={dispatch} mpp={mpp} />
+        <>
+          <RoutePanel state={state} dispatch={dispatch} mpp={mpp} />
+          <TrackPanel state={state} dispatch={dispatch} />
+        </>
       )}
 
       {map && <MarkupPanel state={state} dispatch={dispatch} />}

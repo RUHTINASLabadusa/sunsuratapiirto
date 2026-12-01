@@ -14,6 +14,7 @@ export type Selection =
   | { kind: 'route'; id: string; vertex?: number }
   | { kind: 'markup'; id: string }
   | { kind: 'gap'; controlId: string; index: number }
+  | { kind: 'track'; id: string }
   | null;
 
 const HISTORY_LIMIT = 200;

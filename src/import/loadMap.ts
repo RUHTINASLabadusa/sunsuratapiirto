@@ -62,7 +62,7 @@ function laterText(ext: string): string {
     {
       ocd: 'OCAD-tiedostoja ei tueta',
       ppen: 'Purple Pen -radat tuodaan myöhemmässä vaiheessa',
-      gpx: 'GPX-reitit tulevat myöhemmässä vaiheessa',
+      gpx: 'GPX-reitti tuodaan kartan tuonnin jälkeen (raahaa tiedosto kartalle tai GPX-työkalun painike)',
       xml: 'IOF XML -radat tulevat myöhemmässä vaiheessa',
     }[ext] ?? 'Ei vielä tuettu'
   );

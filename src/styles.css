@@ -378,3 +378,7 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .notice.is-error { border-color: var(--accent); color: var(--accent-soft); }
 .gap-box { display: flex; flex-direction: column; gap: 4px; }
 .pdf-options { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.stat-grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline; }
+.pace-input { width: 64px; text-align: center; }
+.prop-label .color-chip { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; margin-right: 4px; }
+.pace-legend { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #00A14D, #FFC400, #F63A64); }

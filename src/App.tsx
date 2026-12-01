@@ -1,3 +1,5 @@
+import { importGpxFiles, isGpxFile } from './state/gpxImport';
+import { removeTrack } from './model/tracks';
 import { useEffect, useReducer, useRef } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
 import { deleteControl, removeFromCourse, setLegBends } from './model/project';
@@ -90,6 +92,8 @@ export function App() {
           if (r && sel.vertex !== undefined && r.points.length > 2) {
             dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points: r.points.filter((_, i) => i !== sel.vertex) }), selection: { kind: 'route', id: r.id } });
           } else dispatch({ type: 'edit', project: removeRoute(st.project, sel.id), selection: null });
+        } else if (sel.kind === 'track') {
+          dispatch({ type: 'edit', project: removeTrack(st.project, sel.id), selection: null });
         } else if (sel.kind === 'gap') {
           dispatch({ type: 'edit', project: removeGap(st.project, sel.controlId, sel.index), selection: { kind: 'control', id: sel.controlId } });
         } else if (sel.kind === 'control') {
@@ -157,6 +161,12 @@ export function App() {
         const st = stateRef.current;
         if (st.map && !st.saved && !window.confirm('Projektissa on tallentamattomia muutoksia. Avataanko silti toinen projekti?')) return;
         void filesRef.current.openFile(proj);
+        return;
+      }
+      // GPX-tiedostot lisätään reiteiksi avoimelle kartalle.
+      const st = stateRef.current;
+      if (st.map && !importOpen && dropped.length && dropped.every(isGpxFile)) {
+        void importGpxFiles(st, dispatch, dropped);
         return;
       }
       if (!importOpen && dropped.length) dispatch({ type: 'openImport', files: dropped });

@@ -20,6 +20,8 @@ import { presentationView } from '../state/presentationView';
 import { courseGeometry, IOF_MM } from '../model/geometry';
 import { createCourseLayer, createOverlayLayer, HANDLE_KINDS, othersKey, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
+import { buildTrackFeatures, trackPixels } from './trackLayer';
+import { nearestTrackIndex, setTrackEnd } from '../model/tracks';
 import { buildMarkupFeatures } from './markupLayer';
 import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
 import { updateRoute } from '../model/routes';
@@ -101,7 +103,7 @@ export function MapView({ state, dispatch }: Props) {
           const h = f.get('hit') as HitInfo | undefined;
           if (!h) return undefined;
           // Rastit, kulmapisteet ja tietolaatikot ennen viivoja; reitinvalinnan viiva ennen rastiväliä.
-          const rank = (x: HitInfo) => (x.role === 'leg' ? 0 : x.role === 'route' ? 1 : 2);
+          const rank = (x: HitInfo) => (x.role === 'leg' ? 0 : x.role === 'route' || x.role === 'track' ? 1 : 2);
           if (!found || rank(h) > rank(found)) found = h;
           return rank(h) === 2 ? true : undefined;
         },
@@ -137,6 +139,13 @@ export function MapView({ state, dispatch }: Props) {
         }
         // Korostuskäyrää piirrettäessä klikkaukset lisäävät pisteitä (karttaa voi silti siirtää vetämällä).
         if (st.curveDraft) return false;
+        // GPX-reitin rajauskahvan veto.
+        if (h?.role === 'trackHandle' && h.trackId) {
+          dragging = h;
+          dispatch({ type: 'beginGesture' });
+          dispatch({ type: 'select', selection: { kind: 'track', id: h.trackId } });
+          return true;
+        }
         // Rastiympyrän katkon pään veto.
         if (h?.role === 'gap' && h.controlId !== undefined && h.gapIndex !== undefined) {
           dragging = h;
@@ -175,6 +184,16 @@ export function MapView({ state, dispatch }: Props) {
           } else if (dragging.handle === 2) patch = { radius: Math.max(1, Math.hypot(pos[0] - mk.pos[0], pos[1] - mk.pos[1])) };
           else patch = dragging.handle === 0 ? { pos, rotation: 0, end: arrowPoints(mk)[1] } : { end: pos, rotation: 0, pos: arrowPoints(mk)[0] };
           dispatch({ type: 'edit', project: updateMarkup(st.project, mk.id, patch), selection: { kind: 'markup', id: mk.id }, history: false });
+          return;
+        }
+        if (dragging.role === 'trackHandle' && dragging.trackId && st.map?.georef) {
+          const t = (st.project.tracks ?? []).find((x) => x.id === dragging!.trackId);
+          const px = t && trackPixels(t, st.map.georef);
+          if (!t || !px) return;
+          // Kahva liukuu reitin pisteitä pitkin; alkukahva ei ohita loppukahvaa eikä päinvastoin.
+          const which = dragging.handle === 1 ? 'end' : 'start';
+          const near = which === 'start' ? nearestTrackIndex(px, pos, 0, t.end - 1) : nearestTrackIndex(px, pos, t.start + 1, px.length - 1);
+          dispatch({ type: 'edit', project: setTrackEnd(st.project, t.id, which, near.index), selection: { kind: 'track', id: t.id }, history: false });
           return;
         }
         if (dragging.role === 'gap' && dragging.controlId && dragging.gapIndex !== undefined) {
@@ -238,8 +257,49 @@ export function MapView({ state, dispatch }: Props) {
     });
     m.addInteraction(drag);
 
+    // GPX-työkalu: valitun reitin klikkaus asettaa vuorotellen rajauksen alun ja lopun.
+    let gpxNext: 'start' | 'end' = 'start';
+    let gpxTrackId: string | null = null;
+    const gpxClick = (st: S, pos: [number, number], h: HitInfo | undefined, pixel: number[]) => {
+      const sel = st.selection?.kind === 'track' ? (st.project.tracks ?? []).find((t) => t.id === (st.selection as { id: string }).id) : undefined;
+      if (sel && st.map?.georef) {
+        const px = trackPixels(sel, st.map.georef);
+        if (px) {
+          const near = nearestTrackIndex(px, pos);
+          const sp = m.getPixelFromCoordinate(pixelToOl(px[near.index], st.map.height));
+          if (sp && Math.hypot(sp[0] - pixel[0], sp[1] - pixel[1]) <= 15) {
+            if (gpxTrackId !== sel.id) {
+              gpxTrackId = sel.id;
+              gpxNext = 'start';
+            }
+            // Ensimmäinen klikkaus asettaa alun ja koko loppuosan näkyviin, toinen lopun.
+            let project = st.project;
+            if (gpxNext === 'start') {
+              project = setTrackEnd(project, sel.id, 'end', sel.points.length - 1);
+              project = setTrackEnd(project, sel.id, 'start', Math.min(near.index, sel.points.length - 2));
+            } else {
+              const cur = (project.tracks ?? []).find((t) => t.id === sel.id)!;
+              project = near.index > cur.start ? setTrackEnd(project, sel.id, 'end', near.index) : setTrackEnd(project, sel.id, 'start', near.index);
+            }
+            gpxNext = gpxNext === 'start' ? 'end' : 'start';
+            dispatch({ type: 'edit', project, selection: { kind: 'track', id: sel.id } });
+            return;
+          }
+        }
+      }
+      if (h?.trackId) {
+        gpxTrackId = h.trackId;
+        gpxNext = 'start';
+        dispatch({ type: 'select', selection: { kind: 'track', id: h.trackId } });
+      } else if (!h) dispatch({ type: 'select', selection: null });
+    };
+
     // Reitinvalintatila: R-työkalu lisää pisteitä, Valitse valitsee reitin tai rastivälin.
-    const routeClick = (st: S, pos: [number, number], h: HitInfo | undefined, alt: boolean) => {
+    const routeClick = (st: S, pos: [number, number], h: HitInfo | undefined, alt: boolean, pixel: number[]) => {
+      if (st.tool === 'gpx') {
+        gpxClick(st, pos, h, pixel);
+        return;
+      }
       if (st.tool === 'reitti') {
         // Rastin kohdalla piste napsahtaa rastin keskelle.
         const snap = h?.role === 'control' && h.controlId ? st.project.controls[h.controlId]?.pos : undefined;
@@ -256,7 +316,9 @@ export function MapView({ state, dispatch }: Props) {
         dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points }), selection: { kind: 'route', id: r.id, vertex: near.segment + 1 } });
         return;
       }
-      if (h?.routeId) {
+      if (h?.trackId) {
+        dispatch({ type: 'select', selection: { kind: 'track', id: h.trackId } });
+      } else if (h?.routeId) {
         dispatch({ type: 'select', selection: { kind: 'route', id: h.routeId, vertex: h.role === 'vertex' ? h.vertexIndex : undefined } });
       } else if (h?.role === 'leg' && h.courseId && h.key) {
         const project = st.project.activeCourseId === h.courseId ? st.project : { ...st.project, activeCourseId: h.courseId };
@@ -340,7 +402,7 @@ export function MapView({ state, dispatch }: Props) {
         }
       }
       if (st.mode === 'reitit') {
-        routeClick(st, toPx(e.coordinate), hitAt(e.pixel), (e.originalEvent as MouseEvent).altKey);
+        routeClick(st, toPx(e.coordinate), hitAt(e.pixel), (e.originalEvent as MouseEvent).altKey, e.pixel);
         return;
       }
       if (st.mode !== 'rata') return;
@@ -465,8 +527,8 @@ export function MapView({ state, dispatch }: Props) {
         el.style.cursor = '';
         return;
       }
-      const h = st.mode === 'rata' || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? hitAt(e.pixel) : undefined;
-      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap'].includes(h.role)) el.style.cursor = 'move';
+      const h = st.mode === 'rata' || ['teksti', 'nuoli', 'korostus', 'valitse', 'gpx'].includes(st.tool) ? hitAt(e.pixel) : undefined;
+      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap', 'trackHandle'].includes(h.role)) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
       else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
     });
@@ -582,6 +644,7 @@ export function MapView({ state, dispatch }: Props) {
     if (ex) {
       const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
       if (ex.courses) addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false }));
+      if (ex.routes) src.addFeatures(buildTrackFeatures({ project: state.project, georef: map.georef, selection: null, ppm, height: map.height, editable: false }));
       if (ex.routes) {
         const fs = buildRouteFeatures({ project: state.project, selection: null, draft: null, draftColor: '', ppm, height: map.height, mpp, editable: false, routeLeg: state.mode === 'reitit' ? state.routeLeg : null });
         src.addFeatures(ex.infoBoxes ? fs : fs.filter((f) => f.get('kind') !== 'info'));
@@ -594,6 +657,7 @@ export function MapView({ state, dispatch }: Props) {
       const legs = presentationLegs(state.project);
       const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
       addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr) } }));
+      src.addFeatures(buildTrackFeatures({ project: state.project, georef: map.georef, selection: null, ppm, height: map.height, editable: false }));
       if (pr.leg !== null) {
         const routes = legRoutes(state.project, legs[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id));
         const project = { ...state.project, routes };
@@ -619,6 +683,7 @@ export function MapView({ state, dispatch }: Props) {
       }),
     );
     const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
+    src.addFeatures(buildTrackFeatures({ project: state.project, georef: map.georef, selection: state.selection, ppm, height: map.height, editable: state.mode === 'reitit' }));
     src.addFeatures(
       buildRouteFeatures({
         project: state.project,
