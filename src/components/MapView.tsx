@@ -15,7 +15,7 @@ import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
 import { inAndOut } from 'ol/easing';
-import { presentationSteps, legRoutes, shownLegKeys, type Presentation } from '../state/presentation';
+import { presentationSteps, shownStepRoutes, shownLegKeys, type Presentation } from '../state/presentation';
 import { easeInOut } from '../model/polyline';
 import { averageUpRotation, presentationView } from '../state/presentationView';
 import { courseGeometry, IOF_MM } from '../model/geometry';
@@ -658,7 +658,7 @@ export function MapView({ state, dispatch }: Props) {
       a.legKeys = leg?.legs.map((l) => l.key) ?? [];
       // Viiva alkaa piirtyä, kun kamera on ehtinyt kääntyä välille.
       a.legStart = now + 600 / sp;
-      if (leg) schedule(legRoutes(state.project, leg).filter((r) => !pr.hiddenRoutes.includes(r.id)).map((r) => r.id), a.legStart + a.legDur);
+      if (leg) schedule(shownStepRoutes(state.project, pr, leg).map((r) => r.id), a.legStart + a.legDur);
     } else if (prev.hiddenRoutes !== pr.hiddenRoutes) {
       const shown = prev.hiddenRoutes.filter((id) => !pr.hiddenRoutes.includes(id));
       for (const id of pr.hiddenRoutes) delete a.routes[id];
@@ -715,7 +715,7 @@ export function MapView({ state, dispatch }: Props) {
       addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr), legProgress } }));
       src.addFeatures(buildTrackFeatures({ project: state.project, georef: map.georef, selection: null, ppm, height: map.height, editable: false }));
       if (pr.leg !== null) {
-        const routes = legRoutes(state.project, legs[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id));
+        const routes = shownStepRoutes(state.project, pr, legs[pr.leg]);
         const project = { ...state.project, routes };
         src.addFeatures(buildRouteFeatures({ project, selection: null, draft: null, draftColor: '', ppm, height: map.height, mpp, editable: false, routeLeg: null, progress: routeProgress }));
       }

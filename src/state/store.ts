@@ -116,7 +116,7 @@ export const initialState: AppState = {
 
 const prefsOf = (s: AppState): Partial<Presentation> => {
   const pr = s.presentation;
-  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed, routesTogether: pr.routesTogether, forkMode: pr.forkMode } : s.presentPrefs;
+  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed, routesTogether: pr.routesTogether, showRoutes: pr.showRoutes, forkMode: pr.forkMode } : s.presentPrefs;
 };
 
 export type Action =

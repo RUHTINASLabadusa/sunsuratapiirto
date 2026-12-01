@@ -4,7 +4,7 @@ import { addControl, emptyProject, legKey, setFinish, setStart } from '../model/
 import { buildCourseFeatures } from '../components/courseLayer';
 import { buildRouteFeatures } from '../components/routeLayer';
 import { addRoute } from '../model/routes';
-import { newPresentation, presentationReducer, legRoutes, presentationLegs, presentationKey, presentationSteps, shownLegKeys, variationLabels } from '../state/presentation';
+import { newPresentation, presentationReducer, legRoutes, presentationLegs, presentationKey, presentationSteps, shownLegKeys, shownStepRoutes, variationLabels } from '../state/presentation';
 import { addFork } from '../model/forks';
 
 describe('murtoviivan piirto', () => {
@@ -70,6 +70,21 @@ describe('esitystilan piirtoanimaatio', () => {
     expect(presentationReducer(q, pr, { type: 'presentAdvance' }).hiddenRoutes).toHaveLength(0);
     expect(presentationKey({ key: 'n' })).toEqual({ type: 'toggleAnimation' });
     expect(presentationKey({ key: 'r' })).toEqual({ type: 'presentToggle', what: 'routesTogether' });
+  });
+
+  it('jättää reitit piirtämättä, kun reitit on kytketty pois', () => {
+    const { p, s, a } = course();
+    let q = addRoute(p, [[0, 0], [0, -100]], p.activeCourseId!, legKey(s, a)).project;
+    q = addRoute(q, [[0, 0], [20, -50], [0, -100]], q.activeCourseId!, legKey(s, a)).project;
+    let pr = presentationReducer(q, newPresentation(), { type: 'presentToggle', what: 'showRoutes' });
+    pr = presentationReducer(q, pr, { type: 'presentAdvance' });
+    expect(pr.leg).toBe(0);
+    expect(shownStepRoutes(q, pr, presentationSteps(q, pr)[0])).toHaveLength(0);
+    // Välilyönti siirtyy suoraan seuraavaan askeleeseen ilman reittien paljastamista.
+    expect(presentationReducer(q, pr, { type: 'presentAdvance' }).leg).not.toBe(0);
+    pr = presentationReducer(q, pr, { type: 'presentToggle', what: 'showRoutes' });
+    expect(shownStepRoutes(q, pr, presentationSteps(q, pr)[0])).toHaveLength(2);
+    expect(presentationKey({ key: 't' })).toEqual({ type: 'presentToggle', what: 'showRoutes' });
   });
 });
 

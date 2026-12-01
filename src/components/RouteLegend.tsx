@@ -4,7 +4,7 @@ import { diffToShortest, polylineLengthPx } from '../model/routes';
 import { formatNumber } from '../format';
 import { shownRoutes } from './routeLayer';
 import type { LegendItem } from '../export/render';
-import { legRoutes, presentationSteps } from '../state/presentation';
+import { presentationSteps, shownStepRoutes } from '../state/presentation';
 
 interface Props {
   state: AppState;
@@ -21,7 +21,7 @@ export function legendItems(state: AppState): (LegendItem & { id: string })[] {
     pr
       ? pr.leg === null
         ? []
-        : legRoutes(p, presentationSteps(p, pr)[pr.leg]).filter((r) => !pr.hiddenRoutes.includes(r.id))
+        : shownStepRoutes(p, pr, presentationSteps(p, pr)[pr.leg])
       : shownRoutes(p, state.mode === 'reitit' ? state.routeLeg : null)
   ).filter((r) => r.infoVisible && !r.infoPos);
   const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;

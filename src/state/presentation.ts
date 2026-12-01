@@ -19,6 +19,8 @@ export interface Presentation {
   playing: boolean;
   /** Välilyönti näyttää rastivälin kaikki reitinvalinnat kerralla (muuten yksi kerrallaan). */
   routesTogether: boolean;
+  /** Piirretäänkö reitinvalinnat esitystilassa lainkaan. */
+  showRoutes: boolean;
   /** Hajonnat: haara kerrallaan, rinnakkaiset haarat yhtä aikaa tai vain yksi hajontavariaatio. */
   forkMode: ForkMode;
   /** Valittu variaatio (courseVariations-indeksi), kun forkMode = 'single'. */
@@ -44,6 +46,7 @@ export const newPresentation = (): Presentation => ({
   speed: 1,
   playing: false,
   routesTogether: false,
+  showRoutes: true,
   forkMode: 'sequence',
   variation: 0,
 });
@@ -142,6 +145,11 @@ export function routeLegOnActive(p: ProjectData, r: Route, legs: CourseLeg[] = p
 }
 
 /** Rastivälin (tai askeleen rastivälien) näkyvät reitinvalinnat piirtojärjestyksessä (näppäimet 1–9). */
+/** Esitystilassa näkyvät reitinvalinnat askeleella: ei mitään, jos reitit on kytketty pois. */
+export function shownStepRoutes(p: ProjectData, pr: Presentation, step: PresentStep | undefined): Route[] {
+  return pr.showRoutes ? legRoutes(p, step).filter((r) => !pr.hiddenRoutes.includes(r.id)) : [];
+}
+
 export function legRoutes(p: ProjectData, step: CourseLeg | PresentStep | undefined): Route[] {
   if (!step) return [];
   const keys = new Set('legs' in step ? step.legs.map((l) => l.key) : [step.key]);
@@ -165,7 +173,7 @@ export type PresentationAction =
   | { type: 'presentLeg'; leg: number | null }
   | { type: 'presentStep'; dir: 1 | -1 }
   | { type: 'presentAdvance' }
-  | { type: 'presentToggle'; what: 'northUp' | 'dim' | 'showPrevious' | 'playing' | 'routesTogether' }
+  | { type: 'presentToggle'; what: 'northUp' | 'dim' | 'showPrevious' | 'playing' | 'routesTogether' | 'showRoutes' }
   | { type: 'presentRoute'; index: number }
   | { type: 'presentSpeed'; factor: number }
   | { type: 'presentForkMode'; mode?: ForkMode }
@@ -176,7 +184,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 function goTo(p: ProjectData, pr: Presentation, leg: number | null, hideRoutes: boolean): Presentation {
   const legs = presentationSteps(p, pr);
   const target = leg === null || legs.length === 0 ? null : clamp(leg, 0, legs.length - 1);
-  const hidden = hideRoutes && target !== null ? legRoutes(p, legs[target]).map((r) => r.id) : [];
+  const hidden = hideRoutes && pr.showRoutes && target !== null ? legRoutes(p, legs[target]).map((r) => r.id) : [];
   return { ...pr, leg: target, hiddenRoutes: hidden };
 }
 
@@ -194,7 +202,7 @@ export function presentationReducer(p: ProjectData, pr: Presentation, a: Present
     case 'presentAdvance': {
       // Välilyönti: ensin piilotetut reitinvalinnat yksi kerrallaan, sitten seuraava väli
       // (reitit piilossa), viimeisen jälkeen koko rata ja taas alusta.
-      if (pr.leg !== null) {
+      if (pr.leg !== null && pr.showRoutes) {
         const hidden = legRoutes(p, legs[pr.leg]).find((r) => pr.hiddenRoutes.includes(r.id));
         if (hidden && pr.routesTogether) return { ...pr, hiddenRoutes: [] };
         if (hidden) return { ...pr, hiddenRoutes: pr.hiddenRoutes.filter((id) => id !== hidden.id) };
@@ -204,9 +212,11 @@ export function presentationReducer(p: ProjectData, pr: Presentation, a: Present
       return goTo(p, pr, pr.leg + 1, true);
     }
     case 'presentToggle':
+      // Reitit takaisin päälle: nykyisen välin reitit näkyvät heti.
+      if (a.what === 'showRoutes') return { ...pr, showRoutes: !pr.showRoutes, hiddenRoutes: [] };
       return { ...pr, [a.what]: !pr[a.what] };
     case 'presentRoute': {
-      if (pr.leg === null) return pr;
+      if (pr.leg === null || !pr.showRoutes) return pr;
       const r = legRoutes(p, legs[pr.leg])[a.index];
       if (!r) return pr;
       const hidden = pr.hiddenRoutes.includes(r.id) ? pr.hiddenRoutes.filter((id) => id !== r.id) : [...pr.hiddenRoutes, r.id];
@@ -263,6 +273,7 @@ export function presentationKey(e: { key: string; ctrlKey?: boolean; metaKey?: b
   if (k === 'A') return { type: 'presentToggle', what: 'playing' };
   if (k === 'N') return { type: 'toggleAnimation' };
   if (k === 'R') return { type: 'presentToggle', what: 'routesTogether' };
+  if (k === 'T') return { type: 'presentToggle', what: 'showRoutes' };
   if (k === 'H') return { type: 'presentForkMode' };
   if (/^[1-9]$/.test(e.key)) return { type: 'presentRoute', index: Number(e.key) - 1 };
   return null;
