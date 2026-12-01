@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { importCourseFiles } from '../state/courseImport';
 import type { Action, AppState } from '../state/store';
 import { metersPerPixel } from '../geo/georef';
 import { CRS_LABEL } from '../geo/crs';
@@ -58,6 +59,7 @@ export function SidePanel({ state, dispatch }: Props) {
   const mpp = map?.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
   const edit = (project: ProjectData, history = true, selection?: AppState['selection']) => dispatch({ type: 'edit', project, history, selection });
   const [renaming, setRenaming] = useState<string | null>(null);
+  const courseInput = useRef<HTMLInputElement>(null);
 
   const km = (px: number) => (mpp ? `${formatNumber((px * mpp) / 1000, 1)} km` : null);
   // Hajonnallisen radan pituus lukuvälinä lyhimmästä pisimpään, 100 metrin tarkkuudella.
@@ -74,9 +76,32 @@ export function SidePanel({ state, dispatch }: Props) {
         <section className="panel-section">
           <div className="section-head">
             <h2>Radat</h2>
-            <button className="link-btn" disabled={!map} onClick={() => edit(addCourse(p))}>
-              + Uusi rata
-            </button>
+            <div className="row-gap">
+              <button
+                className="link-btn"
+                disabled={!map}
+                title="Tuo radat Purple Penistä (.ppen) tai IOF XML -tiedostosta"
+                onClick={() => courseInput.current?.click()}
+              >
+                Tuo radat
+              </button>
+              <button className="link-btn" disabled={!map} onClick={() => edit(addCourse(p))}>
+                + Uusi rata
+              </button>
+            </div>
+            <input
+              ref={courseInput}
+              type="file"
+              accept=".ppen,.xml"
+              multiple
+              hidden
+              data-testid="course-input"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (files.length) void importCourseFiles(state, dispatch, files);
+              }}
+            />
           </div>
           <div
             className={`course-row is-dashed ${p.showAll ? 'is-active' : ''}`}

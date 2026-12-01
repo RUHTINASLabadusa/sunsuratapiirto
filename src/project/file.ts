@@ -15,6 +15,7 @@ export interface ProjectFileJson {
     height: number;
     georef: LoadedMap['georef'];
     mapScale?: number;
+    pdf?: LoadedMap['pdf'];
   };
   view: { rotation: number; mapOpacity: number };
   project: ProjectData;
@@ -49,7 +50,7 @@ export function projectJson(input: SaveInput, mapFile: string, now = new Date())
     version: 1,
     savedAt: now.toISOString(),
     projectName: input.projectName,
-    map: { name: map.name, file: mapFile, width: map.width, height: map.height, georef: map.georef, mapScale: map.mapScale },
+    map: { name: map.name, file: mapFile, width: map.width, height: map.height, georef: map.georef, mapScale: map.mapScale, pdf: map.pdf },
     view: { rotation: input.rotation, mapOpacity: input.mapOpacity },
     project: input.project,
   };
@@ -114,6 +115,7 @@ export function fromJson(j: ProjectFileJson, image: Blob): OpenedProject {
     bytes: image.size,
     georef: j.map.georef,
     mapScale: j.map.mapScale,
+    pdf: j.map.pdf,
   };
   return {
     projectName: j.projectName,

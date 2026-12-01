@@ -31,6 +31,8 @@ export interface ImportPlan {
   world?: ClassifiedFile;
   json?: ClassifiedFile;
   /** Tiedostot, joita ei käytetä, ja syy. */
+  /** Ratatiedostot (Purple Pen, IOF XML), jotka tuodaan kartan kanssa. */
+  courses: ClassifiedFile[];
   ignored: { file: ClassifiedFile; reason: string }[];
 }
 
@@ -41,13 +43,13 @@ export function planImport(fileList: File[]): ImportPlan {
   const kmz = files.find((f) => f.role === 'kmz');
   const pdf = files.filter((f) => f.role === 'pdf').sort((a, b) => b.file.size - a.file.size)[0];
   const map = images[0] ?? kmz ?? pdf;
-  const plan: ImportPlan = { files, map, ignored: [] };
+  const plan: ImportPlan = { files, map, courses: files.filter((f) => f.role === 'courses'), ignored: [] };
   if (map && map.role === 'image') {
     plan.world = bestMatch(map.base, files.filter((f) => f.role === 'world'));
     plan.json = bestMatch(map.base, files.filter((f) => f.role === 'json'));
   }
   for (const f of files) {
-    if (f === plan.map || f === plan.world || f === plan.json) continue;
+    if (f === plan.map || f === plan.world || f === plan.json || plan.courses.includes(f)) continue;
     let reason = 'Tiedostomuotoa ei tunnisteta';
     if (f.role === 'later') reason = laterText(f.ext);
     else if (f.role === 'image' || f.role === 'kmz' || f.role === 'pdf') reason = 'Vain yksi kartta kerrallaan';
@@ -61,9 +63,7 @@ function laterText(ext: string): string {
   return (
     {
       ocd: 'OCAD-tiedostoja ei tueta',
-      ppen: 'Purple Pen -radat tuodaan myöhemmässä vaiheessa',
       gpx: 'GPX-reitti tuodaan kartan tuonnin jälkeen (raahaa tiedosto kartalle tai GPX-työkalun painike)',
-      xml: 'IOF XML -radat tulevat myöhemmässä vaiheessa',
     }[ext] ?? 'Ei vielä tuettu'
   );
 }
