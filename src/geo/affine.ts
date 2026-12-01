@@ -19,6 +19,17 @@ export function applyAffine(t: Affine, [x, y]: Point): Point {
   return [t.a * x + t.b * y + t.c, t.d * x + t.e * y + t.f];
 }
 
+/** Käänteismuunnos (maailmankoordinaatit → pikselit). */
+export function invertAffine(t: Affine): Affine | null {
+  const det = t.a * t.e - t.b * t.d;
+  if (Math.abs(det) < 1e-18) return null;
+  const a = t.e / det;
+  const b = -t.b / det;
+  const d = -t.d / det;
+  const e = t.a / det;
+  return { a, b, c: -(a * t.c + b * t.f), d, e, f: -(d * t.c + e * t.f) };
+}
+
 /** Ratkaisee 3×3-yhtälöryhmän Cramerin säännöllä. */
 function solve3(m: number[][], v: number[]): [number, number, number] | null {
   const det = (q: number[][]) =>

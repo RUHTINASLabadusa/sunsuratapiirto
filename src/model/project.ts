@@ -58,6 +58,8 @@ export interface ProjectData {
   routes?: import('./routes').Route[];
   /** Teksti-, nuoli- ja korostusmerkinnät. */
   markups?: import('./markups').Markup[];
+  /** GPX-reitit. */
+  tracks?: import('./tracks').Track[];
   /** Kaikki rastit -näkymä: näytetään kaikki rastit ilman ratoja. */
   showAll?: boolean;
   /** Ratapainatuksen sekoitus: peittävä (normal) tai multiply, kuten Purple Penin ylipainatusefekti. */

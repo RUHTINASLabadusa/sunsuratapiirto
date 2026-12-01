@@ -27,6 +27,12 @@ export function parseCrs(value: unknown): Crs | null {
   return null;
 }
 
+/** Muuntaa pituus- ja leveysasteet [lon, lat] annettuun koordinaattijärjestelmään. */
+export function fromLonLat(p: Point, crs: Crs): Point {
+  if (crs === 'EPSG:4326') return p;
+  return proj4('EPSG:4326', 'EPSG:3067', p) as Point;
+}
+
 /** Muuntaa pisteen pituus- ja leveysasteiksi [lon, lat]. */
 export function toLonLat(p: Point, crs: Crs): Point {
   if (crs === 'EPSG:4326') return p;

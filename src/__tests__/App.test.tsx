@@ -55,7 +55,7 @@ describe('kartan tuonti', () => {
     fireEvent.change(input, { target: { files: [new File(['x'], 'rata.ppen'), new File(['x'], 'reitti.gpx')] } });
     expect(await screen.findByText('rata.ppen')).toBeInTheDocument();
     expect(screen.getByText(/Purple Pen/)).toBeInTheDocument();
-    expect(screen.getByText(/GPX-reitit/)).toBeInTheDocument();
+    expect(screen.getByText(/GPX-reitti tuodaan/)).toBeInTheDocument();
   });
 });
 
