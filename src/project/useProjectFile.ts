@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasPermission, isInFolder, loadDriveFolder, storeDriveFolder, type DirHandleLike, type DriveProject } from './driveFolder';
 import type { Action, AppState } from '../state/store';
 import { buildProjectFile, fromJson, isProjectFile, mapBlob, mapFileName, nameFromFile, projectJson, readProjectFile, PROJECT_EXT } from './file';
 import { loadAutosave, saveImage, saveJson, savedImageKey } from './autosave';
@@ -12,6 +13,7 @@ interface FileHandle {
 type PickerWindow = Window & {
   showSaveFilePicker?: (o: unknown) => Promise<FileHandle>;
   showOpenFilePicker?: (o: unknown) => Promise<FileHandle[]>;
+  showDirectoryPicker?: (o: unknown) => Promise<DirHandleLike>;
 };
 const PICKER_TYPES = [{ description: 'SunSu Ratapiirto -projekti', accept: { 'application/zip': [PROJECT_EXT] } }];
 
@@ -23,12 +25,27 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
   const stateRef = useRef(state);
   stateRef.current = state;
   const busy = useRef(false);
+  // Google Drive -kansio (Drive for desktop) ja onko nykyinen tiedosto siellä.
+  const [driveFolder, setDriveFolder] = useState<DirHandleLike | null>(null);
+  const driveRef = useRef<DirHandleLike | null>(null);
+  driveRef.current = driveFolder;
+  const [inDrive, setInDrive] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  useEffect(() => {
+    void loadDriveFolder().then(setDriveFolder);
+  }, []);
+  const checkInDrive = useCallback(async (h: FileHandle | null) => {
+    setInDrive(await isInFolder(driveRef.current, h as never));
+  }, []);
 
   // Uusi kartta tuotu: vanha tiedosto ei enää vastaa projektia, joten seuraava tallennus kysyy paikan.
   const mapUrl = state.map?.url ?? null;
   const openedUrl = useRef<string | null>(null);
   useEffect(() => {
-    if (mapUrl !== openedUrl.current) handle.current = null;
+    if (mapUrl !== openedUrl.current) {
+      handle.current = null;
+      setInDrive(false);
+    }
   }, [mapUrl]);
 
   const save = useCallback(
@@ -42,13 +59,18 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
         let name = st.projectName;
         if (w.showSaveFilePicker) {
           if (!handle.current || as) {
-            handle.current = await w.showSaveFilePicker({ suggestedName: `${st.projectName}${PROJECT_EXT}`, types: PICKER_TYPES });
+            handle.current = await w.showSaveFilePicker({
+              suggestedName: `${st.projectName}${PROJECT_EXT}`,
+              types: PICKER_TYPES,
+              ...(driveRef.current ? { startIn: driveRef.current } : {}),
+            });
             openedUrl.current = st.map.url;
           }
           const out = await handle.current.createWritable();
           await out.write(blob);
           await out.close();
           name = nameFromFile(handle.current.name);
+          await checkInDrive(handle.current);
         } else {
           // Varatapa: tavallinen lataus.
           const a = document.createElement('a');
@@ -58,14 +80,14 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
           window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
         }
         dispatch({ type: 'markSaved', projectName: name });
-        dispatch({ type: 'notify', text: `Tallennettu: ${name}${PROJECT_EXT}` });
+        dispatch({ type: 'notify', text: `Tallennettu: ${name}${PROJECT_EXT}${(await isInFolder(driveRef.current, handle.current as never)) ? ' (Google Drive)' : ''}` });
       } catch (e) {
         if (!isAbort(e)) dispatch({ type: 'notify', text: `Tallennus epäonnistui: ${e instanceof Error ? e.message : e}`, error: true });
       } finally {
         busy.current = false;
       }
     },
-    [dispatch],
+    [dispatch, checkInDrive],
   );
 
   const openFile = useCallback(
@@ -75,13 +97,14 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
         opened.projectName = nameFromFile(file.name) || opened.projectName;
         handle.current = h;
         openedUrl.current = opened.map.url;
+        await checkInDrive(h);
         dispatch({ type: 'loadProject', opened });
         dispatch({ type: 'notify', text: `Avattu: ${file.name}` });
       } catch (e) {
         dispatch({ type: 'notify', text: e instanceof Error ? e.message : 'Avaus epäonnistui.', error: true });
       }
     },
-    [dispatch],
+    [dispatch, checkInDrive],
   );
 
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -90,12 +113,10 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
     if (st.map && !st.saved && !window.confirm('Projektissa on tallentamattomia muutoksia. Avataanko silti toinen projekti?')) return;
     const w = window as PickerWindow;
     if (w.showOpenFilePicker) {
-      try {
-        const [h] = await w.showOpenFilePicker({ types: PICKER_TYPES, multiple: false });
-        await openFile(await h.getFile(), h);
-      } catch (e) {
-        if (!isAbort(e)) dispatch({ type: 'notify', text: 'Avaus epäonnistui.', error: true });
-      }
+      // Projektilista Drive-kansiosta. Lupa kysytään nyt, kun avaus on käyttäjän oma toiminto.
+      const drive = driveRef.current;
+      if (drive) await hasPermission(drive, true).catch(() => false);
+      setProjectsOpen(true);
       return;
     }
     // Varatapa: piilotettu tiedostokenttä.
@@ -112,6 +133,54 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
     }
     inputRef.current.click();
   }, [dispatch, openFile]);
+
+  /** Tiedostoselain (alkaa Drive-kansiosta, jos se on valittu). */
+  const browse = useCallback(async () => {
+    const w = window as PickerWindow;
+    if (!w.showOpenFilePicker) return;
+    try {
+      const [h] = await w.showOpenFilePicker({ types: PICKER_TYPES, multiple: false, ...(driveRef.current ? { startIn: driveRef.current } : {}) });
+      setProjectsOpen(false);
+      await openFile(await h.getFile(), h);
+    } catch (e) {
+      if (!isAbort(e)) dispatch({ type: 'notify', text: 'Avaus epäonnistui.', error: true });
+    }
+  }, [dispatch, openFile]);
+
+  const openDriveProject = useCallback(
+    async (p: DriveProject) => {
+      setProjectsOpen(false);
+      try {
+        await openFile(await p.handle.getFile(), p.handle as never);
+      } catch {
+        dispatch({ type: 'notify', text: 'Avaus epäonnistui.', error: true });
+      }
+    },
+    [dispatch, openFile],
+  );
+
+  /** Valitsee Google Drive -kansion (esim. G:\Oma Drive\SunSu). */
+  const chooseDriveFolder = useCallback(async () => {
+    const w = window as PickerWindow;
+    if (!w.showDirectoryPicker) return;
+    try {
+      const h = await w.showDirectoryPicker({ id: 'sunsu-drive', mode: 'readwrite', ...(driveRef.current ? { startIn: driveRef.current } : {}) });
+      await storeDriveFolder(h);
+      setDriveFolder(h);
+      driveRef.current = h;
+      await checkInDrive(handle.current);
+      dispatch({ type: 'notify', text: `Drive-kansio: ${h.name}` });
+    } catch (e) {
+      if (!isAbort(e)) dispatch({ type: 'notify', text: 'Kansion valinta epäonnistui.', error: true });
+    }
+  }, [dispatch, checkInDrive]);
+
+  const forgetDriveFolder = useCallback(async () => {
+    await storeDriveFolder(null).catch(() => undefined);
+    setDriveFolder(null);
+    driveRef.current = null;
+    setInDrive(false);
+  }, []);
 
   // Automaattinen tallennus selaimeen: sekunti muutoksen jälkeen.
   const { map, project, rotation, mapOpacity, projectName } = state;
@@ -149,6 +218,7 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
     try {
       const opened = fromJson(a.json, a.image);
       handle.current = null;
+      setInDrive(false);
       openedUrl.current = opened.map.url;
       // Palautettu työ ei ole tallennettu tiedostoon.
       dispatch({ type: 'loadProject', opened, saved: false });
@@ -170,5 +240,19 @@ export function useProjectFile(state: AppState, dispatch: (a: Action) => void) {
     return () => window.removeEventListener('beforeunload', onBefore);
   }, [dirty]);
 
-  return { save, open, openFile, restore, isProjectFile };
+  return {
+    save,
+    open,
+    openFile,
+    restore,
+    isProjectFile,
+    browse,
+    openDriveProject,
+    chooseDriveFolder,
+    forgetDriveFolder,
+    driveFolder,
+    inDrive,
+    projectsOpen,
+    closeProjects: () => setProjectsOpen(false),
+  };
 }

@@ -22,6 +22,7 @@ import { SidePanel } from './components/SidePanel';
 import { ExportHeader, ExportPanel } from './components/ExportPanel';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ImportDialog } from './components/ImportDialog';
+import { ProjectsDialog } from './components/ProjectsDialog';
 import { GeorefView } from './georef/GeorefView';
 
 const EXPORT_KEYS = ['closeOverlays', 'toggleShortcuts', 'fit', 'zoomIn', 'zoomOut', 'rotateBy', 'northUp', 'undo', 'redo', 'openExport'];
@@ -210,11 +211,21 @@ export function App() {
 
   return (
     <div className={`app ${presenting ? 'is-presenting' : ''} ${state.exportOpen ? 'is-exporting' : ''}`}>
-      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} onSave={() => void files.save()} onOpen={() => void files.open()} />}
+      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} inDrive={files.inDrive} onSave={() => void files.save()} onOpen={() => void files.open()} />}
       {!state.exportOpen && <ToolBar state={state} dispatch={dispatch} />}
       <MapArea state={state} dispatch={dispatch} onOpen={() => void files.open()} onRestore={() => void files.restore()} />
       <Notice state={state} dispatch={dispatch} />
       {state.exportOpen ? <ExportPanel state={state} dispatch={dispatch} /> : <SidePanel state={state} dispatch={dispatch} />}
+      {files.projectsOpen && (
+        <ProjectsDialog
+          folder={files.driveFolder}
+          onPick={(p) => void files.openDriveProject(p)}
+          onBrowse={() => void files.browse()}
+          onChooseFolder={() => void files.chooseDriveFolder()}
+          onForgetFolder={() => void files.forgetDriveFolder()}
+          onClose={files.closeProjects}
+        />
+      )}
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
       {state.georefOpen && state.map && (
         <GeorefView
