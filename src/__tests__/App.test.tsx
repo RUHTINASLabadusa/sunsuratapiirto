@@ -52,10 +52,10 @@ describe('kartan tuonti', () => {
     render(<App />);
     fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
     const input = screen.getByTestId('file-input') as HTMLInputElement;
-    fireEvent.change(input, { target: { files: [new File(['x'], 'rata.ppen'), new File(['x'], 'kartta.pdf')] } });
+    fireEvent.change(input, { target: { files: [new File(['x'], 'rata.ppen'), new File(['x'], 'reitti.gpx')] } });
     expect(await screen.findByText('rata.ppen')).toBeInTheDocument();
     expect(screen.getByText(/Purple Pen/)).toBeInTheDocument();
-    expect(screen.getByText(/PDF-kartat/)).toBeInTheDocument();
+    expect(screen.getByText(/GPX-reitit/)).toBeInTheDocument();
   });
 });
 

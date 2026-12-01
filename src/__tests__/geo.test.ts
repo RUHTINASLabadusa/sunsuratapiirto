@@ -116,7 +116,8 @@ describe('tuonnin tiedostot', () => {
     expect(plan.world?.file.name).toBe('sno8_kartta.pgw');
     expect(plan.json?.file.name).toBe('sno8_kalibrointi.json');
     expect(plan.ignored.map((i) => i.file.file.name).sort()).toEqual(['reitti.gpx', 'vanha.pdf']);
-    expect(plan.ignored.find((i) => i.file.ext === 'pdf')?.reason).toMatch(/PDF/);
+    // Kuva on ensisijainen kartta; PDF ohitetaan, koska karttoja tuodaan yksi kerrallaan.
+    expect(plan.ignored.find((i) => i.file.ext === 'pdf')?.reason).toBe('Vain yksi kartta kerrallaan');
   });
 
   it('valitsee oikean world-tiedoston, kun mukana on useita karttoja', () => {
