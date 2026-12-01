@@ -18,6 +18,25 @@ export function legUpRotation(from: Point, to: Point): number {
 }
 
 /**
+ * Askeleen kierto, kun rinnakkaisia rastivälejä on useita (hajonnat yhtä aikaa):
+ * välien suuntien keskiarvo, jotta hajonta etenee ruudulla keskimäärin ylöspäin.
+ */
+export function averageUpRotation(paths: Point[][]): number {
+  let x = 0;
+  let y = 0;
+  for (const p of paths) {
+    if (p.length < 2) continue;
+    const a = p[0];
+    const b = p[p.length - 1];
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L === 0) continue;
+    x += (b[0] - a[0]) / L;
+    y += (b[1] - a[1]) / L;
+  }
+  return legUpRotation([0, 0], [x, y]);
+}
+
+/**
  * Näkymä, jossa pisteet mahtuvat ruudulle: keskipiste (OpenLayers-koordinaatteina),
  * resoluutio ja kierto. Pisteet ovat kuvapikseleinä; margin lisätään joka suuntaan.
  */
@@ -27,9 +46,10 @@ export function presentationView(
   size: number[],
   margin: number,
   height: number,
+  rotationOverride?: number,
 ): { center: number[]; resolution: number; rotation: number } | null {
   if (points.length === 0) return null;
-  const rotation = northUp || points.length < 2 ? 0 : legUpRotation(points[0], points[points.length - 1]);
+  const rotation = northUp || points.length < 2 ? 0 : rotationOverride ?? legUpRotation(points[0], points[points.length - 1]);
   const cos = Math.cos(rotation);
   const sin = Math.sin(rotation);
   // Pisteet näkymän kiertämään koordinaatistoon.

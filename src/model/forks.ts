@@ -367,3 +367,38 @@ export function moveInCourse(p: ProjectData, courseId: string, from: SeqRef, fro
   });
   return dropOrphanForks(q, courseId);
 }
+
+/** Hajontavariaatioiden enimmäismäärä (vienti ja esitystila). */
+export const MAX_VARIATIONS = 500;
+
+export interface Variation {
+  /** Radan nimi ja haarakirjaimet (esim. "Rata 1 AB"); ilman hajontoja pelkkä nimi. */
+  name: string;
+  /** Haarakirjaimet kulkujärjestyksessä (esim. "AB"). */
+  letters: string;
+  controlIds: string[];
+}
+
+/** Radan kaikki kulkujärjestykset haarayhdistelmittäin. Sama hajonta avataan vain ensimmäisellä kerralla. */
+export function courseVariations(c: Course): Variation[] {
+  const forkAt = new Map(forksOf(c).map((f) => [f.fromId, f]));
+  const out: Omit<Variation, 'name'>[] = [];
+  const go = (queue: string[], acc: string[], letters: string, used: Set<string>) => {
+    if (out.length >= MAX_VARIATIONS) return;
+    const i = queue.findIndex((id) => {
+      const f = forkAt.get(id);
+      return f && !used.has(f.id) && f.branches.length > 0;
+    });
+    if (i < 0) {
+      out.push({ letters, controlIds: [...acc, ...queue] });
+      return;
+    }
+    const fork = forkAt.get(queue[i])!;
+    const prefix = [...acc, ...queue.slice(0, i + 1)];
+    const rest = queue.slice(i + 1);
+    const nextUsed = new Set(used).add(fork.id);
+    for (const b of fork.branches) go([...b.controlIds, ...rest], prefix, letters + b.letter, nextUsed);
+  };
+  go(c.controlIds, [], '', new Set());
+  return out.map((v) => ({ ...v, name: out.length > 1 ? `${c.name} ${v.letters}` : c.name }));
+}

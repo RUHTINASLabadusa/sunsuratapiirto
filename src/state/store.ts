@@ -116,7 +116,7 @@ export const initialState: AppState = {
 
 const prefsOf = (s: AppState): Partial<Presentation> => {
   const pr = s.presentation;
-  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed } : s.presentPrefs;
+  return pr ? { northUp: pr.northUp, dim: pr.dim, showPrevious: pr.showPrevious, speed: pr.speed, routesTogether: pr.routesTogether, showRoutes: pr.showRoutes, forkMode: pr.forkMode } : s.presentPrefs;
 };
 
 export type Action =
@@ -347,6 +347,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'presentToggle':
     case 'presentRoute':
     case 'presentSpeed':
+    case 'presentForkMode':
+    case 'presentVariation':
       return state.presentation ? { ...state, presentation: presentationReducer(state.project, state.presentation, action) } : state;
     case 'fit':
       return state.map ? { ...state, fitRequest: state.fitRequest + 1 } : { ...state, zoom: 1 };
