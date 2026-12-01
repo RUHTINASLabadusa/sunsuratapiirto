@@ -15,9 +15,9 @@ import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import PointerInteraction from 'ol/interaction/Pointer';
 import 'ol/ol.css';
 import { inAndOut } from 'ol/easing';
-import { presentationLegs, legRoutes, shownLegKeys, type Presentation } from '../state/presentation';
+import { presentationSteps, legRoutes, shownLegKeys, type Presentation } from '../state/presentation';
 import { easeInOut } from '../model/polyline';
-import { presentationView } from '../state/presentationView';
+import { averageUpRotation, presentationView } from '../state/presentationView';
 import { courseGeometry, IOF_MM } from '../model/geometry';
 import { createCourseLayer, createOverlayLayer, HANDLE_KINDS, othersKey, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
@@ -29,6 +29,7 @@ import { updateRoute } from '../model/routes';
 import { finishCurve, finishRoute } from '../state/routeDraft';
 import { addGap, angleOf, moveGapEnd } from '../model/gaps';
 import { pixelToOl } from '../geo/pixel';
+import type { Point } from '../geo/affine';
 import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
@@ -624,8 +625,8 @@ export function MapView({ state, dispatch }: Props) {
 
   // Piirtoanimaatio: rastiväli piirtyy, kun välille siirrytään, ja reitinvalinnat, kun ne tulevat näkyviin.
   // Ajat ovat performance.now()-aikoja; piirto laskee etenemisen jokaisessa ruudussa.
-  const anim = useRef<{ legKey: string | null; legStart: number; legDur: number; routes: Record<string, number>; routeDur: number }>({
-    legKey: null,
+  const anim = useRef<{ legKeys: string[]; legStart: number; legDur: number; routes: Record<string, number>; routeDur: number }>({
+    legKeys: [],
     legStart: 0,
     legDur: 1,
     routes: {},
@@ -638,7 +639,7 @@ export function MapView({ state, dispatch }: Props) {
     prevPr.current = pr;
     const a = anim.current;
     if (!pr || !state.animation) {
-      a.legKey = null;
+      a.legKeys = [];
       a.routes = {};
       return;
     }
@@ -646,14 +647,15 @@ export function MapView({ state, dispatch }: Props) {
     const sp = pr.speed;
     a.legDur = 1200 / sp;
     a.routeDur = 1600 / sp;
-    const legs = presentationLegs(state.project);
+    const steps = presentationSteps(state.project, pr);
     const schedule = (ids: string[], from: number) => {
       ids.forEach((id, i) => (a.routes[id] = pr.routesTogether ? from : from + i * a.routeDur));
     };
-    if (!prev || prev.leg !== pr.leg) {
+    if (!prev || prev.leg !== pr.leg || prev.forkMode !== pr.forkMode || prev.variation !== pr.variation) {
       a.routes = {};
-      const leg = pr.leg === null ? undefined : legs[pr.leg];
-      a.legKey = leg?.key ?? null;
+      const leg = pr.leg === null ? undefined : steps[pr.leg];
+      // Askeleen kaikki rastivälit (esim. hajonnat yhtä aikaa) piirtyvät samanaikaisesti.
+      a.legKeys = leg?.legs.map((l) => l.key) ?? [];
       // Viiva alkaa piirtyä, kun kamera on ehtinyt kääntyä välille.
       a.legStart = now + 600 / sp;
       if (leg) schedule(legRoutes(state.project, leg).filter((r) => !pr.hiddenRoutes.includes(r.id)).map((r) => r.id), a.legStart + a.legDur);
@@ -661,7 +663,7 @@ export function MapView({ state, dispatch }: Props) {
       const shown = prev.hiddenRoutes.filter((id) => !pr.hiddenRoutes.includes(id));
       for (const id of pr.hiddenRoutes) delete a.routes[id];
       // Uusi reitti alkaa, kun rastiväli ja aiemmin aloitetut reitit ovat valmiita (yksi kerrallaan).
-      const busy = Math.max(now, a.legKey ? a.legStart + a.legDur : 0, ...(pr.routesTogether ? [] : Object.values(a.routes).map((t) => t + a.routeDur)));
+      const busy = Math.max(now, a.legKeys.length ? a.legStart + a.legDur : 0, ...(pr.routesTogether ? [] : Object.values(a.routes).map((t) => t + a.routeDur)));
       schedule(shown, busy);
     }
     setFrame((f) => f + 1);
@@ -702,12 +704,13 @@ export function MapView({ state, dispatch }: Props) {
     }
     if (pr) {
       // Esitystila: puhdas näkymä ilman valintoja ja muokkauskahvoja.
-      const legs = presentationLegs(state.project);
+      const legs = presentationSteps(state.project, pr);
       const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
       const a = anim.current;
       const now = performance.now();
       const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-      const legProgress = state.animation && a.legKey ? { [a.legKey]: easeInOut((now - a.legStart) / a.legDur) } : undefined;
+      const legT = easeInOut((now - a.legStart) / a.legDur);
+      const legProgress = state.animation && a.legKeys.length ? Object.fromEntries(a.legKeys.map((k) => [k, legT])) : undefined;
       const routeProgress = state.animation ? Object.fromEntries(Object.entries(a.routes).map(([id, t]) => [id, clamp01((now - t) / a.routeDur)])) : undefined;
       addCourse(buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, presentation: { legKeys: shownLegKeys(state.project, pr), legProgress } }));
       src.addFeatures(buildTrackFeatures({ project: state.project, georef: map.georef, selection: null, ppm, height: map.height, editable: false }));
@@ -761,6 +764,12 @@ export function MapView({ state, dispatch }: Props) {
   const presenting = pr !== null;
   const prLeg = pr?.leg ?? null;
   const prNorth = pr?.northUp ?? false;
+  const prFork = pr?.forkMode ?? 'sequence';
+  const prVariation = pr?.variation ?? 0;
+  // Askeljako muuttuu hajontatilan mukana, joten vakiozoom lasketaan uudelleen.
+  useEffect(() => {
+    baseRes.current = null;
+  }, [prFork, prVariation]);
   const speedRef = useRef(1);
   speedRef.current = pr?.speed ?? 1;
   const savedView = useRef<{ center: number[]; resolution: number; rotation: number } | null>(null);
@@ -802,23 +811,21 @@ export function MapView({ state, dispatch }: Props) {
     const size = m?.getSize();
     if (!m || !view || !map || !presenting || !size) return;
     const st = stateRef.current;
-    const legs = presentationLegs(st.project);
+    const steps = st.presentation ? presentationSteps(st.project, st.presentation) : [];
     const course = activeCourse(st.project);
     if (!course) return;
     const geo = courseGeometry(st.project, course, ppmRef.current);
     const margin = (IOF_MM.finishOuter / 2 + 2) * ppmRef.current;
     const pathOf = (key: string) => geo.legs.find((l) => l.key === key)?.path ?? [];
-    const target = presentationView(
-      prLeg === null ? geo.legs.flatMap((l) => l.path) : pathOf(legs[prLeg]?.key ?? ''),
-      prLeg === null || prNorth,
-      size,
-      margin,
-      map.height,
-    );
+    const stepPaths = (i: number) => (steps[i]?.legs ?? []).map((l) => pathOf(l.key));
+    const viewOf = (paths: Point[][]) => presentationView(paths.flat(), prNorth, size, margin, map.height, paths.length > 1 ? averageUpRotation(paths) : undefined);
+    // Koko rata: Yksi hajonta -tilassa vain valitun hajonnan välit.
+    const whole = prFork === 'single' ? steps.flatMap((s) => s.legs.map((l) => pathOf(l.key))).flat() : geo.legs.flatMap((l) => l.path);
+    const target = prLeg === null ? presentationView(whole, true, size, margin, map.height) : viewOf(stepPaths(prLeg));
     if (!target) return;
-    // Vakiozoom: oletuksena pisin rastiväli mahtuu ruudulle; rullalla voi lähentää.
+    // Vakiozoom: oletuksena pisin askel mahtuu ruudulle; rullalla voi lähentää.
     if (baseRes.current === null) {
-      baseRes.current = Math.max(...legs.map((l) => presentationView(pathOf(l.key), prNorth, size, margin, map.height)?.resolution ?? 0));
+      baseRes.current = Math.max(...steps.map((_, i) => viewOf(stepPaths(i))?.resolution ?? 0));
     }
     const resolution = prLeg === null ? target.resolution : Math.max(baseRes.current, target.resolution);
     // Lyhin kiertosuunta nykyisestä kulmasta.
@@ -832,7 +839,7 @@ export function MapView({ state, dispatch }: Props) {
   };
   useEffect(() => {
     goToLeg.current();
-  }, [presenting, prLeg, prNorth, map]);
+  }, [presenting, prLeg, prNorth, map, prFork, prVariation]);
   // Koko näyttöön siirtyminen muuttaa ruudun kokoa: sovitetaan nykyinen väli uudelleen.
   useEffect(() => {
     if (!presenting) return;

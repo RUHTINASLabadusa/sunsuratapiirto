@@ -4,7 +4,8 @@ import { addControl, emptyProject, legKey, setFinish, setStart } from '../model/
 import { buildCourseFeatures } from '../components/courseLayer';
 import { buildRouteFeatures } from '../components/routeLayer';
 import { addRoute } from '../model/routes';
-import { newPresentation, presentationReducer, legRoutes, presentationLegs, presentationKey } from '../state/presentation';
+import { newPresentation, presentationReducer, legRoutes, presentationLegs, presentationKey, presentationSteps, shownLegKeys, variationLabels } from '../state/presentation';
+import { addFork } from '../model/forks';
 
 describe('murtoviivan piirto', () => {
   it('katkaisee murtoviivan annettuun pituuteen', () => {
@@ -69,5 +70,61 @@ describe('esitystilan piirtoanimaatio', () => {
     expect(presentationReducer(q, pr, { type: 'presentAdvance' }).hiddenRoutes).toHaveLength(0);
     expect(presentationKey({ key: 'n' })).toEqual({ type: 'toggleAnimation' });
     expect(presentationKey({ key: 'r' })).toEqual({ type: 'presentToggle', what: 'routesTogether' });
+  });
+});
+
+describe('hajonnat esitystilassa', () => {
+  // Lähtö → 1 → hajonta (A: a1, a2 · B: b) → 3 → maali.
+  function forked() {
+    const s = setStart(emptyProject, [0, 0]);
+    const one = addControl(s.project, [0, -100]);
+    const three = addControl(one.project, [0, -400], { afterId: one.id });
+    const f = setFinish(three.project, [0, -500]);
+    let p = f.project;
+    const fk = addFork(p, p.activeCourseId!, one.id, 2);
+    p = fk.project;
+    const fork = p.courses[0].forks![0];
+    const [A, B] = fork.branches;
+    const a1 = addControl(p, [-50, -200], { target: { forkId: fork.id, branchId: A.id } });
+    const a2 = addControl(a1.project, [-50, -300], { target: { forkId: fork.id, branchId: A.id }, afterId: a1.id });
+    const b = addControl(a2.project, [50, -250], { target: { forkId: fork.id, branchId: B.id } });
+    return { p: b.project, ids: { s: s.id, one: one.id, three: three.id, f: f.id, a1: a1.id, a2: a2.id, b: b.id } };
+  }
+  const keys = (steps: { legs: { key: string }[] }[]) => steps.map((st) => st.legs.map((l) => l.key));
+
+  it('näyttää rinnakkaiset haarat samoina askelina', () => {
+    const { p, ids } = forked();
+    const k = legKey;
+    const pr = { ...newPresentation(), forkMode: 'together' as const };
+    expect(keys(presentationSteps(p, pr))).toEqual([
+      [k(ids.s, ids.one)],
+      [k(ids.one, ids.a1), k(ids.one, ids.b)],
+      [k(ids.a1, ids.a2), k(ids.b, ids.three)],
+      [k(ids.a2, ids.three)],
+      [k(ids.three, ids.f)],
+    ]);
+    // Haara kerrallaan: jokainen väli omana askeleenaan.
+    expect(presentationSteps(p, newPresentation())).toHaveLength(7);
+  });
+
+  it('näyttää vain valitun hajonnan', () => {
+    const { p, ids } = forked();
+    const k = legKey;
+    expect(variationLabels(p)).toEqual(['A', 'B']);
+    const pr = { ...newPresentation(), forkMode: 'single' as const, variation: 1 };
+    expect(keys(presentationSteps(p, pr))).toEqual([[k(ids.s, ids.one)], [k(ids.one, ids.b)], [k(ids.b, ids.three)], [k(ids.three, ids.f)]]);
+    // Koko rata -näkymässä vain valitun hajonnan välit.
+    expect(shownLegKeys(p, pr)).toEqual(new Set([k(ids.s, ids.one), k(ids.one, ids.b), k(ids.b, ids.three), k(ids.three, ids.f)]));
+  });
+
+  it('vaihtaa hajontatilaa H-näppäimellä ja aloittaa koko radasta', () => {
+    const { p } = forked();
+    let pr = presentationReducer(p, newPresentation(), { type: 'presentLeg', leg: 2 });
+    expect(presentationKey({ key: 'h' })).toEqual({ type: 'presentForkMode' });
+    pr = presentationReducer(p, pr, { type: 'presentForkMode' });
+    expect(pr.forkMode).toBe('together');
+    expect(pr.leg).toBeNull();
+    pr = presentationReducer(p, pr, { type: 'presentVariation', index: 1 });
+    expect([pr.forkMode, pr.variation]).toEqual(['single', 1]);
   });
 });

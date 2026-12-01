@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Action, AppState } from '../state/store';
-import { presentationLegs } from '../state/presentation';
+import { FORK_MODES, presentationSteps, variationLabels } from '../state/presentation';
 import { activeCourse } from '../model/project';
 import { courseGraph } from '../model/forks';
 import { courseGeometry, pxPerMm } from '../model/geometry';
@@ -26,7 +26,7 @@ export function PresentationHud({ state, dispatch }: Props) {
     setVisible(true);
     const t = window.setTimeout(() => setVisible(false), 2600);
     return () => window.clearTimeout(t);
-  }, [wake, pr?.leg, pr?.northUp, pr?.dim, pr?.showPrevious, pr?.playing, pr?.speed, pr?.routesTogether, state.animation]);
+  }, [wake, pr?.leg, pr?.northUp, pr?.dim, pr?.showPrevious, pr?.playing, pr?.speed, pr?.routesTogether, pr?.forkMode, pr?.variation, state.animation]);
   useEffect(() => {
     const t = window.setTimeout(() => setHint(false), 6000);
     const onMove = () => setWake((w) => w + 1);
@@ -40,24 +40,33 @@ export function PresentationHud({ state, dispatch }: Props) {
   if (!pr || !map) return null;
   const p = state.project;
   const course = activeCourse(p);
-  const legs = presentationLegs(p);
+  const legs = presentationSteps(p, pr);
+  const variations = variationLabels(p);
   let title = course?.name ?? '';
-  let meta = `${legs.length} rastiväliä`;
+  if (pr.forkMode === 'single' && variations.length) title += ` ${variations[Math.min(pr.variation, variations.length - 1)]}`;
+  let meta = `${legs.length} ${legs.length === 1 ? 'askel' : 'rastiväliä'}`;
   if (course && pr.leg !== null && legs[pr.leg]) {
-    const leg = legs[pr.leg];
+    const step = legs[pr.leg];
     const g = courseGraph(p, course);
-    const label = (id: string) => {
+    const label = (id: string, branchId: string | null) => {
       const c = p.controls[id];
       if (c?.kind === 'start') return 'Lähtö';
       if (c?.kind === 'finish') return 'Maali';
-      const n = g.nodes.find((x) => x.controlId === id && x.seq.branchId === leg.branchId) ?? g.nodes.find((x) => x.controlId === id);
+      const n = g.nodes.find((x) => x.controlId === id && x.seq.branchId === branchId) ?? g.nodes.find((x) => x.controlId === id);
       return n?.label ?? c?.code ?? '?';
     };
-    title = `${label(leg.fromId)} – ${label(leg.toId)}`;
+    // Rinnakkaiset välit yhdessä: "1 – 2A/2B/2C".
+    const uniq = (xs: string[]) => [...new Set(xs)].join('/');
+    title = `${uniq(step.legs.map((l) => label(l.fromId, l.branchId)))} – ${uniq(step.legs.map((l) => label(l.toId, l.branchId)))}`;
     const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
-    const path = courseGeometry(p, course, pxPerMm(p, mpp)).legs.find((l) => l.key === leg.key)?.path;
+    const geo = courseGeometry(p, course, pxPerMm(p, mpp)).legs;
+    const lens = step.legs.map((l) => geo.find((x) => x.key === l.key)?.path).filter((x) => !!x).map((path) => polylineLengthPx(path!) * (mpp ?? 0));
     meta = `${pr.leg + 1} / ${legs.length}`;
-    if (mpp && path) meta += ` · ${formatNumber(polylineLengthPx(path) * mpp)} m`;
+    if (mpp && lens.length) {
+      const lo = formatNumber(Math.min(...lens));
+      const hi = formatNumber(Math.max(...lens));
+      meta += ` · ${lo === hi ? hi : `${lo}–${hi}`} m`;
+    }
   }
   const speed = String(pr.speed).replace('.', ',');
   const flags = [
@@ -92,6 +101,38 @@ export function PresentationHud({ state, dispatch }: Props) {
         <span className="present-divider" />
         <button className={`present-btn ${pr.northUp ? 'is-on' : ''}`} title="Pohjoinen ylös / rastiväli ylös (P)" onClick={() => dispatch({ type: 'presentToggle', what: 'northUp' })}>Pohjoinen ylös</button>
         <button className={`present-btn ${pr.dim ? 'is-on' : ''}`} title="Himmennä kartta (D)" onClick={() => dispatch({ type: 'presentToggle', what: 'dim' })}>Himmennys</button>
+        {variations.length > 0 && (
+          <>
+            <select
+              className="present-select"
+              aria-label="Hajonnat esitystilassa"
+              title="Hajontojen esitys (H)"
+              value={pr.forkMode}
+              onChange={(e) => dispatch({ type: 'presentForkMode', mode: e.target.value as typeof pr.forkMode })}
+            >
+              {FORK_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            {pr.forkMode === 'single' && (
+              <select
+                className="present-select"
+                aria-label="Näytettävä hajonta"
+                value={Math.min(pr.variation, variations.length - 1)}
+                onChange={(e) => dispatch({ type: 'presentVariation', index: Number(e.target.value) })}
+              >
+                {variations.map((v, i) => (
+                  <option key={i} value={i}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="present-divider" />
+          </>
+        )}
         <button className={`present-btn ${state.animation ? 'is-on' : ''}`} title="Rastiväli ja reitinvalinnat piirtyvät näkyviin (N)" onClick={() => dispatch({ type: 'toggleAnimation' })}>Piirtoanimaatio</button>
         <button
           className={`present-btn ${pr.routesTogether ? 'is-on' : ''}`}

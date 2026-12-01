@@ -1,9 +1,9 @@
 import type { Point } from '../geo/affine';
 import { metersPerPixel, pixelToLonLat } from '../geo/georef';
 import { pxPerMapMm, type PlacementMap } from '../import/courses';
-import { forksOf } from '../model/forks';
+import { courseVariations, MAX_VARIATIONS } from '../model/forks';
 import { legLengthPx } from '../model/length';
-import type { Control, Course, ProjectData } from '../model/project';
+import type { Control, ProjectData } from '../model/project';
 
 /**
  * Ratojen vienti IOF XML 3.0 -muotoon (CourseData), jota esim. Livelox, OCAD ja Purple Pen lukevat.
@@ -12,36 +12,7 @@ import type { Control, Course, ProjectData } from '../model/project';
  * kartalla myös maantieteellisinä koordinaatteina.
  */
 
-export const MAX_VARIATIONS = 500;
-
-export interface Variation {
-  name: string;
-  controlIds: string[];
-}
-
-/** Radan kaikki kulkujärjestykset haarayhdistelmittäin. Sama hajonta avataan vain ensimmäisellä kerralla. */
-export function courseVariations(c: Course): Variation[] {
-  const forkAt = new Map(forksOf(c).map((f) => [f.fromId, f]));
-  const out: Variation[] = [];
-  const go = (queue: string[], acc: string[], letters: string, used: Set<string>) => {
-    if (out.length >= MAX_VARIATIONS) return;
-    const i = queue.findIndex((id) => {
-      const f = forkAt.get(id);
-      return f && !used.has(f.id) && f.branches.length > 0;
-    });
-    if (i < 0) {
-      out.push({ name: letters, controlIds: [...acc, ...queue] });
-      return;
-    }
-    const fork = forkAt.get(queue[i])!;
-    const prefix = [...acc, ...queue.slice(0, i + 1)];
-    const rest = queue.slice(i + 1);
-    const nextUsed = new Set(used).add(fork.id);
-    for (const b of fork.branches) go([...b.controlIds, ...rest], prefix, letters + b.letter, nextUsed);
-  };
-  go(c.controlIds, [], '', new Set());
-  return out.map((v) => ({ name: out.length > 1 ? `${c.name} ${v.name}` : c.name, controlIds: v.controlIds }));
-}
+export { courseVariations, MAX_VARIATIONS, type Variation } from '../model/forks';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fx = (n: number, d: number) => (Math.round(n * 10 ** d) / 10 ** d).toString();
