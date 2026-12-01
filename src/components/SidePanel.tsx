@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { importCourseFiles } from '../state/courseImport';
+import { exportIofXml } from '../export/iofXml';
+import { download, exportFileName } from '../export/render';
 import type { Action, AppState } from '../state/store';
 import { metersPerPixel } from '../geo/georef';
 import { CRS_LABEL } from '../geo/crs';
@@ -81,9 +83,26 @@ export function SidePanel({ state, dispatch }: Props) {
                 className="link-btn"
                 disabled={!map}
                 title="Tuo radat Purple Penistä (.ppen) tai IOF XML -tiedostosta"
+                aria-label="Tuo radat"
                 onClick={() => courseInput.current?.click()}
               >
-                Tuo radat
+                Tuo
+              </button>
+              <button
+                className="link-btn"
+                disabled={!map || p.courses.length === 0}
+                title="Vie radat IOF XML 3.0 -tiedostoksi (esim. Liveloxiin tai Purple Peniin)"
+                aria-label="Vie radat"
+                onClick={() => {
+                  if (!map) return;
+                  const r = exportIofXml(p, map, state.projectName);
+                  download(new Blob([r.xml], { type: 'application/xml' }), exportFileName(state.projectName, 'xml'));
+                  const more = r.truncated ? ' Hajontavariaatioita oli niin paljon, että osa jäi pois.' : '';
+                  const geo = map.georef ? '' : ' Kartta ei ole kohdistettu, joten koordinaatteja ei ole mukana.';
+                  dispatch({ type: 'notify', text: `IOF XML viety: ${r.courses} ${r.courses === 1 ? 'rata' : 'rataa'}.${geo}${more}`, error: r.truncated });
+                }}
+              >
+                Vie
               </button>
               <button className="link-btn" disabled={!map} onClick={() => edit(addCourse(p))}>
                 + Uusi rata

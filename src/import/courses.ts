@@ -312,12 +312,16 @@ export interface Placement {
  * Rastien sijoitus karttakuvalle. Maantieteellinen sijainti on tarkin, jos kartta on kohdistettu.
  * Millimetrisijainnit sijoitetaan olettaen, että karttakuva on koko kartta (PDF-sivu), jonka vasen alakulma on origo.
  */
+/** Karttakuvan pikseleitä kartan millimetriä kohti (PDF:n DPI:stä, kohdistuksesta ja mittakaavasta tai 300 dpi:n oletuksella). */
+export function pxPerMapMm(map: PlacementMap, scale?: number): number {
+  if (map.pdf) return map.pdf.dpi / 25.4;
+  if (map.georef) return (scale ?? map.mapScale ?? 10000) / 1000 / metersPerPixel(map.georef, map.width, map.height);
+  return 300 / 25.4;
+}
+
 export function makePlacement(map: PlacementMap, file: CourseFile): Placement {
   const fromLonLat = map.georef ? lonLatToPixelFn(map.georef) : null;
-  let k: number;
-  if (map.pdf) k = map.pdf.dpi / 25.4;
-  else if (map.georef) k = (file.mapScale ?? map.mapScale ?? 10000) / 1000 / metersPerPixel(map.georef, map.width, map.height);
-  else k = 300 / 25.4;
+  const k = pxPerMapMm(map, file.mapScale);
   const mmToPixel = (p: Point): Point => [p[0] * k, map.height - p[1] * k];
   const useGeo = !!fromLonLat && file.controls.some((c) => c.lonLat);
   return {
