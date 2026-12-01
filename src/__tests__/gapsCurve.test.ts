@@ -1,4 +1,4 @@
-import { addControl, emptyProject } from '../model/project';
+import { addControl, emptyProject, setStart, setFinish } from '../model/project';
 import { addGap, angleOf, clearGaps, moveGapEnd, pointAt, removeGap, visibleArcs } from '../model/gaps';
 import { smoothCurve, moveMarkup, type Markup } from '../model/markups';
 import { finishCurve } from '../state/routeDraft';
@@ -71,5 +71,26 @@ describe('korostuskäyrä', () => {
   it('siirto liikuttaa kaikkia pisteitä', () => {
     const m = { kind: 'curve', pos: [0, 0], points: [[0, 0], [5, 5]] } as unknown as Markup;
     expect(moveMarkup(m, [1, 2]).points).toEqual([[1, 2], [6, 7]]);
+  });
+});
+
+import { courseLengthRangePx } from '../model/length';
+import { addFork } from '../model/forks';
+
+describe('radan pituus hajontojen kanssa', () => {
+  it('antaa lyhimmän ja pisimmän haaran mukaisen välin', () => {
+    let p = setStart(emptyProject, [0, 0]).project;
+    const c1 = addControl(p, [100, 0]);
+    p = c1.project;
+    p = setFinish(p, [300, 0]).project;
+    const courseId = p.activeCourseId!;
+    const f = addFork(p, courseId, c1.id);
+    p = f.project;
+    const fork = p.courses[0].forks![0];
+    p = addControl(p, [200, 0], { afterId: null, target: { forkId: fork.id, branchId: fork.branches[0].id } }).project;
+    p = addControl(p, [200, 300], { afterId: null, target: { forkId: fork.id, branchId: fork.branches[1].id } }).project;
+    const r = courseLengthRangePx(p, p.courses[0]);
+    expect(r.max).toBeGreaterThan(r.min);
+    expect(r.min).toBeCloseTo(300, 0);
   });
 });

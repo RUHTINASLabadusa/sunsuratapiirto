@@ -282,7 +282,9 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .diagram-head .small { flex: 1; }
 .diagram-rows { overflow: auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
 .diagram-row { display: flex; align-items: center; gap: 12px; min-width: max-content; }
-.diagram-title { width: 170px; flex: 0 0 170px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.diagram-title { width: 170px; flex: 0 0 170px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: none; border: 0; border-radius: 6px; padding: 4px 6px; text-align: left; font-family: inherit; cursor: pointer; }
+.diagram-title:hover { background: rgba(255, 255, 255, 0.06); }
+.diagram-row.is-target { background: var(--raised-2); box-shadow: inset 2px 0 0 var(--accent); border-radius: 8px; }
 .diagram-chips { display: flex; align-items: center; }
 .diagram-cell { display: flex; align-items: center; }
 .diagram-slot { width: 10px; height: 38px; border-radius: 4px; }

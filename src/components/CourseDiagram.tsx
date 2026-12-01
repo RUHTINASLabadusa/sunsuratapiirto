@@ -40,6 +40,12 @@ export function CourseDiagram({ state, dispatch }: Props) {
     }
   }
 
+  // Valittu haara: Rasti-työkalu piirtää seuraavan rastin tähän haaraan (valitun rastin perään).
+  const target = state.target?.courseId === course.id ? state.target : null;
+  const isTarget = (ref: SeqRef) => (ref.branchId ?? null) === (target?.branchId ?? null);
+  const pickRow = (ref: SeqRef) =>
+    dispatch({ type: 'setTarget', target: ref.branchId ? { courseId: course.id, forkId: ref.forkId!, branchId: ref.branchId } : null });
+
   const labelsFor = (ref: SeqRef) => g.nodes.filter((n) => (n.seq.branchId ?? null) === (ref.branchId ?? null));
   const drop = (ref: SeqRef, index: number) => {
     if (!drag) return;
@@ -96,7 +102,7 @@ export function CourseDiagram({ state, dispatch }: Props) {
       />
       <div className="diagram-head">
         <span className="strong">Järjestelytila</span>
-        <span className="muted small">Raahaa rasteja järjestykseen tai haarasta toiseen. Klikkaus valitsee rastin kartalla.</span>
+        <span className="muted small">Raahaa rasteja järjestykseen tai haarasta toiseen. Rastin tai rivin klikkaus valitsee haaran, johon seuraava rasti piirretään.</span>
         <button className="chip-btn" onClick={() => dispatch({ type: 'toggleDiagram', open: false })}>
           Sulje
         </button>
@@ -105,10 +111,15 @@ export function CourseDiagram({ state, dispatch }: Props) {
         {rows.map((row) => {
           const nodes = labelsFor(row.ref);
           return (
-            <div className="diagram-row" key={row.ref.branchId ?? 'main'} data-testid="diagram-row">
-              <span className="diagram-title" style={{ color: row.color }}>
+            <div className={`diagram-row ${isTarget(row.ref) ? 'is-target' : ''}`} key={row.ref.branchId ?? 'main'} data-testid="diagram-row">
+              <button
+                className="diagram-title"
+                style={{ color: row.color }}
+                onClick={() => pickRow(row.ref)}
+                title={row.ref.branchId ? 'Klikkaa piirtääksesi tähän haaraan' : 'Klikkaa piirtääksesi päälinjalle'}
+              >
                 {row.title}
-              </span>
+              </button>
               <div className="diagram-chips">
                 {row.ids.map((id, i) => {
                   const c = p.controls[id];
@@ -140,7 +151,13 @@ export function CourseDiagram({ state, dispatch }: Props) {
                           e.preventDefault();
                           drop(row.ref, i);
                         }}
-                        onClick={() => dispatch({ type: 'select', selection: { kind: 'control', id } })}
+                        onClick={() => {
+                          // Rastin valinta valitsee myös sen rivin: seuraava rasti piirretään sen perään tähän haaraan.
+                          // Haarautumisrasti päälinjalla ei vaihda jo valittua haaraa.
+                          const fromForkOfTarget = !row.ref.branchId && target && forks.some((f) => f.id === target.forkId && f.fromId === id);
+                          if (!fromForkOfTarget) pickRow(row.ref);
+                          dispatch({ type: 'select', selection: { kind: 'control', id } });
+                        }}
                         title={`${label} · koodi ${c.code}`}
                         data-testid="diagram-chip"
                       >

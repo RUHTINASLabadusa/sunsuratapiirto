@@ -20,7 +20,7 @@ import {
   updateCourseProps,
   type ProjectData,
 } from '../model/project';
-import { courseLengthPx, legLengthPx } from '../model/length';
+import { courseLengthRangePx, legLengthPx } from '../model/length';
 import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge } from '../model/forks';
 import { ColorField } from './ColorField';
 import { ForkPanel } from './ForkPanel';
@@ -59,6 +59,13 @@ export function SidePanel({ state, dispatch }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const km = (px: number) => (mpp ? `${formatNumber((px * mpp) / 1000, 1)} km` : null);
+  // Hajonnallisen radan pituus lukuvälinä lyhimmästä pisimpään, 100 metrin tarkkuudella.
+  const kmRange = ({ min, max }: { min: number; max: number }) => {
+    if (!mpp) return null;
+    const a = formatNumber((min * mpp) / 1000, 1);
+    const b = formatNumber((max * mpp) / 1000, 1);
+    return a === b ? `${b} km` : `${a}–${b} km`;
+  };
 
   return (
     <aside className="side-panel" aria-label="Ominaisuudet">
@@ -82,7 +89,7 @@ export function SidePanel({ state, dispatch }: Props) {
           </div>
           {p.courses.map((c) => {
             const isActive = !p.showAll && c.id === p.activeCourseId;
-            const len = km(courseLengthPx(p, c));
+            const len = kmRange(courseLengthRangePx(p, c));
             return (
               <div
                 key={c.id}
