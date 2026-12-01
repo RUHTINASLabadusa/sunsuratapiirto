@@ -18,7 +18,7 @@ import { inAndOut } from 'ol/easing';
 import { presentationLegs, legRoutes, shownLegKeys } from '../state/presentation';
 import { presentationView } from '../state/presentationView';
 import { courseGeometry, IOF_MM } from '../model/geometry';
-import { createCourseLayer, createOverlayLayer, HANDLE_KINDS, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
+import { createCourseLayer, createOverlayLayer, HANDLE_KINDS, othersKey, buildCourseFeatures, nearestSegment, type HitInfo } from './courseLayer';
 import { buildRouteFeatures } from './routeLayer';
 import { buildMarkupFeatures } from './markupLayer';
 import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
@@ -60,6 +60,8 @@ export function MapView({ state, dispatch }: Props) {
   const map = state.map;
   const course = useRef(createCourseLayer());
   const overlay = useRef(createOverlayLayer());
+  /** Muiden näkyvien ratojen kohteet välimuistissa (ks. othersKey). */
+  const othersCache = useRef<{ key: string; features: Feature[] } | null>(null);
   const stateRef = useRef<S>(state);
   stateRef.current = state;
   const ppm = map ? pxPerMm(state.project, map.georef ? metersPerPixel(map.georef, map.width, map.height) : null) : 1;
@@ -561,7 +563,17 @@ export function MapView({ state, dispatch }: Props) {
     const src = overlay.current.source;
     const courseSrc = course.current.source;
     src.clear(true);
-    courseSrc.clear(true);
+    const cache = othersCache.current;
+    // Muokkausnäkymässä muut radat pysyvät lähteessä, jos ne eivät muuttuneet.
+    const keepOthers = !ex && !pr && cache !== null && cache.key === othersKey(state.project, ppm, map.height);
+    if (keepOthers) {
+      const keep = new Set(cache.features);
+      const drop = courseSrc.getFeatures().filter((f) => !keep.has(f));
+      if (drop.length) courseSrc.removeFeatures(drop);
+    } else {
+      courseSrc.clear(true);
+      othersCache.current = null;
+    }
     // Ratapainatus omalle tasolleen; kahvat ja valintakorostukset päälle peittävinä.
     const addCourse = (fs: Feature[]) => {
       courseSrc.addFeatures(fs.filter((f) => !HANDLE_KINDS.has(f.get('kind'))));
@@ -590,8 +602,15 @@ export function MapView({ state, dispatch }: Props) {
       src.addFeatures(buildMarkupFeatures({ project: state.project, selection: null, ppm, height: map.height }));
       return;
     }
+    if (!keepOthers) {
+      const key = othersKey(state.project, ppm, map.height);
+      const others = buildCourseFeatures({ project: state.project, selection: null, ppm, height: map.height, showOtherControls: false, part: 'others' });
+      addCourse(others);
+      othersCache.current = { key, features: others.filter((f) => !HANDLE_KINDS.has(f.get('kind'))) };
+    }
     addCourse(
       buildCourseFeatures({
+        part: 'active',
         project: state.project,
         selection: state.mode === 'reitit' ? (state.routeLeg ? { kind: 'leg', ...state.routeLeg } : null) : state.selection,
         ppm,

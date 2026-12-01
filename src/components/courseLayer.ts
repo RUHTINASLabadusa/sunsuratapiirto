@@ -183,10 +183,30 @@ interface BuildArgs {
   showOtherControls: boolean;
   /** Esitystila: vain aktiivinen rata ja (jos annettu) vain nämä rastivälit. */
   presentation?: { legKeys: Set<string> | null };
+  /**
+   * Rakennetaanko kaikki ('all'), vain aktiivinen rata apukohteineen ('active') vai vain muut näkyvät radat
+   * ('others'). Muut radat eivät muutu aktiivisen radan muokkauksessa, joten ne voidaan pitää välimuistissa.
+   */
+  part?: 'all' | 'active' | 'others';
+}
+
+/** Muiden näkyvien ratojen välimuistiavain: muuttuu vain, kun niiden piirtoon vaikuttava tieto muuttuu. */
+export function othersKey(project: ProjectData, ppm: number, height: number): string {
+  if (project.showAll) return 'showAll';
+  const parts: unknown[] = [ppm, height, project.activeCourseId];
+  const others = project.courses.filter((c) => c.visible && c.id !== project.activeCourseId);
+  for (const c of others) {
+    parts.push(c);
+    for (const id of courseControlIds(c)) {
+      const k = project.controls[id];
+      if (k) parts.push(id, k.pos[0], k.pos[1], k.code, k.gaps ?? null);
+    }
+  }
+  return JSON.stringify(parts);
 }
 
 /** Rakentaa ratojen kohteet kartalle. */
-export function buildCourseFeatures({ project, selection, ppm, height, showOtherControls, presentation }: BuildArgs): Feature[] {
+export function buildCourseFeatures({ project, selection, ppm, height, showOtherControls, presentation, part = 'all' }: BuildArgs): Feature[] {
   const out: Feature[] = [];
   const ol = (p: Point) => pixelToOl(p, height);
   const active = activeCourse(project);
@@ -223,6 +243,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
 
   // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
   if (project.showAll && !presentation) {
+    if (part === 'others') return out;
     const r = (IOF_MM.circleDiameter / 2) * ppm;
     const rStart = (IOF_MM.startSide / Math.sqrt(3)) * ppm;
     const base = { color: IOF_PURPLE, widthPx: 0.35 * ppm, opacity: 1 };
@@ -251,7 +272,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   }
 
   // Muiden ratojen rastit himmennettyinä, kun lisätään rasteja (uudelleenkäyttöä varten).
-  if (showOtherControls && active) {
+  if (showOtherControls && active && part !== 'others') {
     const r = (IOF_MM.circleDiameter / 2) * ppm;
     for (const c of Object.values(project.controls)) {
       if (c.kind !== 'control' || courseControlIds(active).includes(c.id)) continue;
@@ -261,7 +282,9 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   }
 
   // Aktiivinen rata piirretään viimeisenä, jotta se on päällimmäisenä.
-  const courses = project.courses.filter((c) => (c.visible && !presentation) || c.id === project.activeCourseId);
+  const courses = project.courses
+    .filter((c) => (c.visible && !presentation) || c.id === project.activeCourseId)
+    .filter((c) => part === 'all' || (part === 'active') === (c.id === project.activeCourseId));
   courses.sort((a, b) => (a.id === project.activeCourseId ? 1 : 0) - (b.id === project.activeCourseId ? 1 : 0));
   for (const course of courses) {
     const isActive = course.id === project.activeCourseId;
