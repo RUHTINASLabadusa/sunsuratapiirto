@@ -6,9 +6,11 @@ import { presentationLegs } from '../state/presentation';
 interface Props {
   state: AppState;
   dispatch: (a: Action) => void;
+  onSave?: () => void;
+  onOpen?: () => void;
 }
 
-export function TopBar({ state, dispatch }: Props) {
+export function TopBar({ state, dispatch, onSave, onOpen }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -64,7 +66,10 @@ export function TopBar({ state, dispatch }: Props) {
           <SmallIcon><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></SmallIcon>
           Vie kuva
         </button>
-        <button className="btn-primary" title="Tallenna (Ctrl+S)" disabled>
+        <button className="btn-outline" title="Avaa projekti (Ctrl+O)" onClick={onOpen}>
+          Avaa
+        </button>
+        <button className="btn-primary" title="Tallenna (Ctrl+S), tallenna nimellä (Ctrl+Shift+S)" disabled={!state.map} onClick={onSave}>
           Tallenna
         </button>
       </div>

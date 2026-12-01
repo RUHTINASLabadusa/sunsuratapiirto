@@ -15,15 +15,29 @@ export function legLengthPx(p: ProjectData, course: Course, fromId: string, toId
   return s;
 }
 
-/** Radan pituus pikseleinä (lähdöstä maaliin rastien kautta, IOF:n tapaan linnuntietä ja kulmapisteiden kautta). */
-export function courseLengthPx(p: ProjectData, course: Course): number {
+/**
+ * Radan lyhin ja pisin pituus pikseleinä (lähdöstä maaliin rastien kautta, IOF:n tapaan linnuntietä
+ * ja kulmapisteiden kautta). Ilman hajontoja min = max; hajonnoista otetaan lyhin ja pisin haara.
+ */
+export function courseLengthRangePx(p: ProjectData, course: Course): { min: number; max: number } {
   const g = courseGraph(p, course);
   const byBranch = new Map<string | null, number>();
   for (const l of g.legs) byBranch.set(l.branchId, (byBranch.get(l.branchId) ?? 0) + legLengthPx(p, course, l.fromId, l.toId));
-  // Hajonnoista lasketaan pisin haara.
-  let s = byBranch.get(null) ?? 0;
-  for (const f of course.forks ?? []) s += Math.max(0, ...f.branches.map((b) => byBranch.get(b.id) ?? 0));
-  return s;
+  const main = byBranch.get(null) ?? 0;
+  let min = main;
+  let max = main;
+  for (const f of course.forks ?? []) {
+    const lens = f.branches.map((b) => byBranch.get(b.id) ?? 0);
+    if (lens.length === 0) continue;
+    min += Math.min(...lens);
+    max += Math.max(...lens);
+  }
+  return { min, max };
+}
+
+/** Radan pituus pikseleinä; hajonnoista lasketaan pisin haara. */
+export function courseLengthPx(p: ProjectData, course: Course): number {
+  return courseLengthRangePx(p, course).max;
 }
 
 /** Haaran pituus pikseleinä (haarautumisrastista yhdistymisrastiin). */

@@ -11,7 +11,7 @@ interface Props {
   dispatch: (a: Action) => void;
 }
 
-const TITLES: Record<Markup['kind'], string> = { text: 'Teksti', arrow: 'Nuoli', circle: 'Korostusympyrä' };
+const TITLES: Record<Markup['kind'], string> = { text: 'Teksti', arrow: 'Nuoli', circle: 'Korostusympyrä', curve: 'Korostus' };
 const COLORS = [...ROUTE_COLORS, '#FFFFFF'];
 
 /** Valitun merkinnän asetukset: teksti, fontti, väri, koko, läpinäkyvyys ja kierto. */
@@ -29,6 +29,7 @@ export function MarkupPanel({ state, dispatch }: Props) {
     }
   }, [m?.id, isNewText]);
   if (!m) return null;
+  const hasArea = m.kind === 'circle' || (m.kind === 'curve' && !!m.closed);
   const set = (patch: Partial<Markup>, history = true) => dispatch({ type: 'edit', project: updateMarkup(p, m.id, patch), history });
   const edit = (project: ProjectData) => dispatch({ type: 'edit', project, selection: null });
   const range = (label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void, shown: string) => (
@@ -106,14 +107,30 @@ export function MarkupPanel({ state, dispatch }: Props) {
         <span className="prop-label">Oma väri</span>
         <ColorField value={m.color} label="Merkinnän väri" onChange={(c, merge) => set({ color: c }, !merge)} />
       </div>
+      {m.kind === 'curve' && (
+        <div className="prop-row">
+          <span className="prop-label">Muoto</span>
+          <div className="segmented grow">
+            <button className={!m.closed ? 'is-active' : ''} onClick={() => set({ closed: false })}>
+              Käyrä
+            </button>
+            <button className={m.closed ? 'is-active' : ''} onClick={() => (m.points?.length ?? 0) >= 3 && set({ closed: true })} disabled={(m.points?.length ?? 0) < 3}>
+              Alue
+            </button>
+          </div>
+        </div>
+      )}
       {m.kind === 'text'
         ? range('Koko', 2, 30, 0.5, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)
-        : range(m.kind === 'circle' ? 'Reunan paksuus' : 'Paksuus', m.kind === 'circle' ? 0 : 0.2, 4, 0.1, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)}
-      {range(m.kind === 'circle' ? 'Reunan peittävyys' : 'Peittävyys', m.kind === 'circle' ? 0 : 10, 100, 5, Math.round(m.opacity * 100), (v) => set({ opacity: v / 100 }, false), `${Math.round(m.opacity * 100)} %`)}
-      {m.kind === 'circle' &&
-        range('Täytön peittävyys', 0, 100, 5, Math.round((m.fillOpacity ?? 0) * 100), (v) => set({ fillOpacity: v / 100 }, false), `${Math.round((m.fillOpacity ?? 0) * 100)} %`)}
-      {m.kind !== 'circle' && range('Kierto', -180, 180, 1, m.rotation, (v) => set({ rotation: v }, false), `${m.rotation}°`)}
-      <span className="muted small">Siirrä vetämällä. {m.kind === 'arrow' ? 'Päitä voi vetää erikseen. ' : m.kind === 'circle' ? 'Reunan kahvasta muutat kokoa. ' : ''}Delete poistaa.</span>
+        : range(hasArea ? 'Reunan paksuus' : 'Paksuus', hasArea ? 0 : 0.2, 4, 0.1, m.sizeMm, (v) => set({ sizeMm: v }, false), `${formatNumber(m.sizeMm, 1)} mm`)}
+      {range(hasArea ? 'Reunan peittävyys' : 'Peittävyys', hasArea ? 0 : 10, 100, 5, Math.round(m.opacity * 100), (v) => set({ opacity: v / 100 }, false), `${Math.round(m.opacity * 100)} %`)}
+      {hasArea &&
+        range('Alueen peittävyys', 0, 100, 5, Math.round((m.fillOpacity ?? 0) * 100), (v) => set({ fillOpacity: v / 100 }, false), `${Math.round((m.fillOpacity ?? 0) * 100)} %`)}
+      {(m.kind === 'text' || m.kind === 'arrow') && range('Kierto', -180, 180, 1, m.rotation, (v) => set({ rotation: v }, false), `${m.rotation}°`)}
+      <span className="muted small">
+        Siirrä vetämällä.{' '}
+        {m.kind === 'arrow' ? 'Päitä voi vetää erikseen. ' : m.kind === 'circle' ? 'Reunan kahvasta muutat kokoa. ' : m.kind === 'curve' ? 'Pisteitä voi vetää erikseen, ja Alt+klikkaus käyrälle lisää pisteen. ' : ''}Delete poistaa.
+      </span>
       <button className="chip-btn danger" onClick={() => edit(removeMarkup(p, m.id))}>
         Poista
       </button>

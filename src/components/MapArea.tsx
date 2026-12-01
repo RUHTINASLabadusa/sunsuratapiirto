@@ -12,12 +12,14 @@ import { MapView } from './MapView';
 interface Props {
   state: AppState;
   dispatch: (a: Action) => void;
+  onOpen?: () => void;
+  onRestore?: () => void;
 }
 
 const SHEET_W = 1000;
 const SHEET_H = 720;
 
-export function MapArea({ state, dispatch }: Props) {
+export function MapArea({ state, dispatch, onOpen, onRestore }: Props) {
   const pct = Math.round(state.zoom * 100);
   const areaRef = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; cx: number; cy: number; startAngle: number; startRotation: number } | null>(null);
@@ -129,9 +131,20 @@ export function MapArea({ state, dispatch }: Props) {
         <span className="empty-icon"><MapIcon /></span>
         <h1>Tuo kartta aloittaaksesi</h1>
         <p>Karttakuva (JPG, PNG) tai KMZ. Kohdistustiedostot (pgw, jgw, json) voi lisätä samalla kertaa.</p>
-        <button className="btn-accent" onClick={() => dispatch({ type: 'openImport' })} title="Tuo kartta (Ctrl+I)">
-          Tuo kartta
-        </button>
+        <div className="empty-actions">
+          <button className="btn-accent" onClick={() => dispatch({ type: 'openImport' })} title="Tuo kartta (Ctrl+I)">
+            Tuo kartta
+          </button>
+          <button className="btn-outline" onClick={onOpen} title="Avaa tallennettu projekti (Ctrl+O)">
+            Avaa projekti
+          </button>
+        </div>
+        {state.restorable && (
+          <button className="restore-btn" onClick={onRestore} data-testid="restore">
+            <span className="strong">Jatka edellistä työtä</span>
+            <span className="muted">{state.restorable.projectName} · {formatSavedAt(state.restorable.savedAt)}</span>
+          </button>
+        )}
         <span className="empty-hint">Voit myös raahata tiedostot ikkunaan · ? näyttää pikanäppäimet</span>
       </div>
         </>
@@ -197,4 +210,15 @@ export function MapArea({ state, dispatch }: Props) {
       </div>}
     </main>
   );
+}
+
+/** Automaattisen tallennuksen aika luettavasti, esim. "tänään 21.54" tai "30.11. klo 21.54". */
+export function formatSavedAt(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const time = `${d.getHours()}.${String(d.getMinutes()).padStart(2, '0')}`;
+  if (d.toDateString() === now.toDateString()) return `tänään klo ${time}`;
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `eilen klo ${time}`;
+  return `${d.getDate()}.${d.getMonth() + 1}. klo ${time}`;
 }

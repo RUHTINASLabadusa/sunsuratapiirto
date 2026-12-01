@@ -1,6 +1,7 @@
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import Feature from 'ol/Feature';
+import { arcPoints, pointAt, visibleArcs } from '../model/gaps';
 import CircleGeom from 'ol/geom/Circle';
 import LineString from 'ol/geom/LineString';
 import Polygon from 'ol/geom/Polygon';
@@ -15,7 +16,9 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle';
+  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle' | 'gap';
+  /** Ympyrän katkon järjestysnumero ja pää (handle 0 = alku, 1 = loppu). */
+  gapIndex?: number;
   markupId?: string;
   /** Merkinnän kahva: 0 nuolen alku, 1 nuolen kärki, 2 ympyrän säde. */
   handle?: number;
@@ -141,7 +144,32 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
+/** Muokkauskahvat ja valintakorostukset piirretään aina peittävinä ratapainatuksen päälle. */
+export const HANDLE_KINDS = new Set(['bend', 'halo', 'vertex', 'draft']);
+
+/**
+ * Ratapainatuksen taso. Oma className antaa tasolle oman canvasin, jolloin sille voi asettaa
+ * CSS:n mix-blend-moden (multiply) ja peittävyyden muuttamatta reittejä ja merkintöjä.
+ */
 export function createCourseLayer() {
+  const source = new VectorSource();
+  const layer = new VectorLayer({
+    source,
+    style: styleFn,
+    className: 'ol-layer course-overprint',
+    updateWhileAnimating: true,
+    updateWhileInteracting: true,
+  });
+  layer.on('prerender', (e) => {
+    const el = (e.context as CanvasRenderingContext2D | undefined)?.canvas?.parentElement;
+    const mode = layer.get('blend') === 'multiply' ? 'multiply' : 'normal';
+    if (el && el.style.mixBlendMode !== mode) el.style.mixBlendMode = mode;
+  });
+  return { layer, source };
+}
+
+/** Reittien, merkintöjen ja muokkauskahvojen taso ratapainatuksen päällä. */
+export function createOverlayLayer() {
   const source = new VectorSource();
   const layer = new VectorLayer({ source, style: styleFn, updateWhileAnimating: true, updateWhileInteracting: true });
   return { layer, source };
@@ -171,6 +199,28 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
     out.push(f);
   };
 
+  const selectedGap = selection?.kind === 'gap' ? selection : null;
+  const gapControl = selectedGap ? selectedGap.controlId : selectedControl;
+  /** Rastiympyrä katkoineen. Osuma-alue on aina koko ympyrä, jotta katkon kohdalta voi myös valita. */
+  const ring = (controlId: string, center: Point, r: number, style: Record<string, unknown>, hit?: HitInfo) => {
+    const gaps = project.controls[controlId]?.gaps;
+    if (!gaps?.length) {
+      push(new CircleGeom(ol(center), r), style, hit);
+      return;
+    }
+    for (const [start, len] of visibleArcs(gaps)) push(new LineString(arcPoints(center, r, start, len).map(ol)), style);
+    push(new CircleGeom(ol(center), r), { ...style, opacity: 0 }, hit);
+  };
+  /** Valitun rastin katkojen päät raahattavina kahvoina. */
+  const gapHandles = (controlId: string, center: Point, r: number) => {
+    if (controlId !== gapControl) return;
+    (project.controls[controlId]?.gaps ?? []).forEach((g, i) => {
+      const sel = selectedGap?.index === i;
+      if (sel) push(new LineString(arcPoints(center, r, g[0], ((g[1] - g[0]) % 360 + 360) % 360 || 360).map(ol)), { kind: 'halo', widthPx: 0.35 * ppm });
+      [0, 1].forEach((end) => push(new PointGeom(ol(pointAt(center, r, g[end]))), { kind: 'bend' }, { role: 'gap', controlId, gapIndex: i, handle: end, active: true }));
+    });
+  };
+
   // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
   if (project.showAll && !presentation) {
     const r = (IOF_MM.circleDiameter / 2) * ppm;
@@ -186,11 +236,13 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
         push(geom(), { kind: 'stroke', ...base }, hit);
       } else if (c.kind === 'finish') {
         if (halo) push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'halo', widthPx: base.widthPx });
-        push(new CircleGeom(ol(c.pos), (IOF_MM.finishInner / 2) * ppm), { kind: 'stroke', ...base });
-        push(new CircleGeom(ol(c.pos), (IOF_MM.finishOuter / 2) * ppm), { kind: 'stroke', ...base }, hit);
+        ring(c.id, c.pos, (IOF_MM.finishInner / 2) * ppm, { kind: 'stroke', ...base });
+        ring(c.id, c.pos, (IOF_MM.finishOuter / 2) * ppm, { kind: 'stroke', ...base }, hit);
+        gapHandles(c.id, c.pos, (IOF_MM.finishOuter / 2) * ppm);
       } else {
         if (halo) push(new CircleGeom(ol(c.pos), r), { kind: 'halo', widthPx: base.widthPx });
-        push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', ...base }, hit);
+        ring(c.id, c.pos, r, { kind: 'stroke', ...base }, hit);
+        gapHandles(c.id, c.pos, r);
       }
       const off = (c.kind === 'finish' ? (IOF_MM.finishOuter / 2) * ppm : c.kind === 'start' ? rStart : r) * 1.15;
       push(new PointGeom(ol([c.pos[0] + off, c.pos[1] - off])), { kind: 'number', color: IOF_PURPLE, sizePx: IOF_MM.numberHeight * ppm, text: c.code, opacity: 1 });
@@ -244,12 +296,14 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
     }
     for (const c of g.circles) {
       if (isActive && selectedControl === c.controlId) push(new CircleGeom(ol(c.center), c.r), { kind: 'halo', widthPx: g.lineWidthPx });
-      push(new CircleGeom(ol(c.center), c.r), st(c.color), { role: 'control', controlId: c.controlId, courseId: course.id, active: isActive });
+      ring(c.controlId, c.center, c.r, st(c.color), { role: 'control', controlId: c.controlId, courseId: course.id, active: isActive });
+      if (isActive) gapHandles(c.controlId, c.center, c.r);
     }
     for (const f of g.finishes) {
       if (isActive && selectedControl === f.controlId) push(new CircleGeom(ol(f.center), f.rOuter), { kind: 'halo', widthPx: g.lineWidthPx });
-      push(new CircleGeom(ol(f.center), f.rInner), st(f.color));
-      push(new CircleGeom(ol(f.center), f.rOuter), st(f.color), { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
+      ring(f.controlId, f.center, f.rInner, st(f.color));
+      ring(f.controlId, f.center, f.rOuter, st(f.color), { role: 'control', controlId: f.controlId, courseId: course.id, active: isActive });
+      if (isActive) gapHandles(f.controlId, f.center, f.rOuter);
     }
     for (const n of g.numbers) {
       push(

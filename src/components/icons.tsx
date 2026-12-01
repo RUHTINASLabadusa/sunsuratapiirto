@@ -34,7 +34,7 @@ export const TOOL_ICONS: Record<ToolId, ReactNode> = {
   gpx: <Svg><path d="M4 18l4-6 4 3 4-7 4 4" /><path d="M3 21h18" /></Svg>,
   teksti: <Svg><path d="M5 6V4h14v2M12 4v16M9 20h6" /></Svg>,
   nuoli: <Svg><path d="M5 19L19 5M10 5h9v9" /></Svg>,
-  korostus: <Svg dash><circle cx="12" cy="12" r="8" /></Svg>,
+  korostus: <Svg><path d="M4 16c2-7 6-9 9-6s5 3 7-3" /></Svg>,
 };
 
 export const MapIcon = () => (

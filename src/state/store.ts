@@ -3,6 +3,7 @@ import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
 import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
+import type { OpenedProject } from '../project/file';
 import { DEFAULT_EXPORT, nearestLongSide, type CropRect, type ExportContent, type ExportOptions } from '../export/options';
 import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
 
@@ -12,6 +13,7 @@ export type Selection =
   | { kind: 'bend'; courseId: string; key: string; index: number }
   | { kind: 'route'; id: string; vertex?: number }
   | { kind: 'markup'; id: string }
+  | { kind: 'gap'; controlId: string; index: number }
   | null;
 
 const HISTORY_LIMIT = 200;
@@ -57,6 +59,8 @@ export interface AppState {
   diagramHeight: number;
   /** Keskeneräinen reitinvalinta (R-työkalu). */
   routeDraft: Point[] | null;
+  /** Keskeneräinen korostuskäyrä (Korostus-työkalu). */
+  curveDraft: Point[] | null;
   /** Rastiväli, jonka reitinvalintoja käsitellään (null = ei rastiväliä). */
   routeLeg: { courseId: string; key: string } | null;
   /** Esitystila (null = muokkausnäkymä). */
@@ -68,6 +72,10 @@ export interface AppState {
   exportOpts: ExportOptions;
   /** Rajauskehys kartta-alueen pikseleinä (null = sovitetaan, kun näkymä avautuu). */
   exportCrop: CropRect | null;
+  /** Edellinen automaattisesti tallennettu työ, jonka voi palauttaa aloitusnäkymästä. */
+  restorable: { projectName: string; savedAt: string } | null;
+  /** Ilmoitus tallennuksesta tai virheestä (näkyy hetken). */
+  notice: { text: string; error?: boolean; id: number } | null;
 }
 
 export const initialState: AppState = {
@@ -94,12 +102,15 @@ export const initialState: AppState = {
   diagramOpen: false,
   diagramHeight: 230,
   routeDraft: null,
+  curveDraft: null,
   routeLeg: null,
   presentation: null,
   presentPrefs: {},
   exportOpen: false,
   exportOpts: DEFAULT_EXPORT,
   exportCrop: null,
+  restorable: null,
+  notice: null,
 };
 
 const prefsOf = (s: AppState): Partial<Presentation> => {
@@ -137,12 +148,18 @@ export type Action =
   | { type: 'toggleDiagram'; open?: boolean }
   | { type: 'setDiagramHeight'; height: number }
   | { type: 'setRouteDraft'; points: Point[] | null }
+  | { type: 'setCurveDraft'; points: Point[] | null }
   | { type: 'setRouteLeg'; leg: AppState['routeLeg'] }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'togglePresentation' }
   | { type: 'exitPresentation' }
   | { type: 'openExport' }
+  | { type: 'loadProject'; opened: OpenedProject; saved?: boolean }
+  | { type: 'markSaved'; projectName?: string }
+  | { type: 'setRestorable'; restorable: AppState['restorable'] }
+  | { type: 'notify'; text: string; error?: boolean }
+  | { type: 'clearNotice'; id: number }
   | { type: 'closeExport' }
   | { type: 'setExportOpts'; patch: Partial<Omit<ExportOptions, 'content'>> }
   | { type: 'setExportContent'; patch: Partial<ExportContent> }
@@ -171,7 +188,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'setTool': {
       const base = action.mode ? switchMode(state, action.mode) : state;
       if (!isToolInMode(action.tool, base.mode)) return state;
-      return { ...base, tool: action.tool, lastTool: { ...base.lastTool, [base.mode]: action.tool } };
+      return { ...base, tool: action.tool, lastTool: { ...base.lastTool, [base.mode]: action.tool }, curveDraft: action.tool === 'korostus' ? base.curveDraft : null };
     }
     case 'toggleAnimation':
       return { ...state, animation: !state.animation };
@@ -198,7 +215,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, shortcutsOpen: !state.shortcutsOpen };
     case 'closeOverlays':
       if (state.exportOpen && !state.shortcutsOpen) return { ...state, exportOpen: false };
-      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null, routeDraft: null };
+      if (!state.shortcutsOpen && !state.importDialog) return { ...state, selection: null, target: null, routeDraft: null, curveDraft: null };
       return { ...state, shortcutsOpen: false, importDialog: null };
     case 'openImport':
       return { ...state, shortcutsOpen: false, importDialog: { files: action.files ?? [] } };
@@ -256,6 +273,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, target: action.target };
     case 'setRouteDraft':
       return { ...state, routeDraft: action.points };
+    case 'setCurveDraft':
+      return { ...state, curveDraft: action.points };
     case 'setRouteLeg':
       return { ...state, routeLeg: action.leg };
     case 'setDiagramHeight':
@@ -276,6 +295,31 @@ export function reducer(state: AppState, action: Action): AppState {
       if (state.presentation) return { ...state, presentation: null, presentPrefs: prefsOf(state) };
       if (!state.map || state.exportOpen || presentationLegs(state.project).length === 0) return state;
       return { ...state, presentation: { ...newPresentation(), ...state.presentPrefs }, selection: null, routeDraft: null, target: null, shortcutsOpen: false };
+    case 'loadProject': {
+      const o = action.opened;
+      return {
+        ...initialState,
+        presentPrefs: state.presentPrefs,
+        exportOpts: state.exportOpts,
+        diagramHeight: state.diagramHeight,
+        projectName: o.projectName,
+        map: o.map,
+        project: o.project,
+        rotation: normalizeDegrees(o.rotation),
+        mapOpacity: clamp(o.mapOpacity, 0, 1),
+        saved: action.saved ?? true,
+        fitRequest: state.fitRequest + 1,
+        notice: state.notice,
+      };
+    }
+    case 'markSaved':
+      return { ...state, saved: true, projectName: action.projectName ?? state.projectName };
+    case 'setRestorable':
+      return { ...state, restorable: action.restorable };
+    case 'notify':
+      return { ...state, notice: { text: action.text, error: action.error, id: (state.notice?.id ?? 0) + 1 } };
+    case 'clearNotice':
+      return state.notice?.id === action.id ? { ...state, notice: null } : state;
     case 'openExport':
       if (!state.map) return state;
       return { ...state, exportOpen: true, presentation: null, selection: null, routeDraft: null, target: null, shortcutsOpen: false, importDialog: null, exportCrop: null };
