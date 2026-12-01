@@ -1,6 +1,7 @@
 import VectorLayer from 'ol/layer/Vector';
 import VectorSource from 'ol/source/Vector';
 import Feature from 'ol/Feature';
+import { revealPieces } from '../model/polyline';
 import { arcPoints, pointAt, visibleArcs } from '../model/gaps';
 import CircleGeom from 'ol/geom/Circle';
 import LineString from 'ol/geom/LineString';
@@ -184,7 +185,8 @@ interface BuildArgs {
   height: number;
   showOtherControls: boolean;
   /** Esitystila: vain aktiivinen rata ja (jos annettu) vain nämä rastivälit. */
-  presentation?: { legKeys: Set<string> | null };
+  /** Esitystila: näytettävät rastivälit ja piirtoanimaation eteneminen (0–1) rastiväleittäin. */
+  presentation?: { legKeys: Set<string> | null; legProgress?: Record<string, number> };
   /**
    * Rakennetaanko kaikki ('all'), vain aktiivinen rata apukohteineen ('active') vai vain muut näkyvät radat
    * ('others'). Muut radat eivät muutu aktiivisen radan muokkauksessa, joten ne voidaan pitää välimuistissa.
@@ -302,6 +304,20 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       // Numerot vain niistä esiintymistä, joihin näytettävät välit liittyvät (sama rasti voi olla radalla useasti).
       const nodes = new Set(g.legs.flatMap((l) => l.nodeKeys));
       g.numbers = g.numbers.filter((x) => nodes.has(x.key));
+      // Piirtoanimaatio: viiva kasvaa, ja kohderasti tulee näkyviin, kun viiva saavuttaa sen.
+      const prog = presentation.legProgress ?? {};
+      const growing = g.legs.filter((l) => (prog[l.key] ?? 1) < 1);
+      if (growing.length) {
+        const done = g.legs.filter((l) => (prog[l.key] ?? 1) >= 1);
+        const doneIds = new Set(done.flatMap((l) => [l.fromId, l.toId]));
+        const fromIds = new Set(growing.map((l) => l.fromId));
+        const waiting = new Set(growing.map((l) => l.toId).filter((id) => !doneIds.has(id) && !fromIds.has(id)));
+        g.legs = g.legs.map((l) => ((prog[l.key] ?? 1) < 1 ? { ...l, pieces: revealPieces(l.path, l.pieces, prog[l.key]) } : l));
+        g.starts = g.starts.filter((x) => !waiting.has(x.controlId));
+        g.circles = g.circles.filter((x) => !waiting.has(x.controlId));
+        g.finishes = g.finishes.filter((x) => !waiting.has(x.controlId));
+        g.numbers = g.numbers.filter((x) => !waiting.has(x.controlId));
+      }
     }
     const opacity = isActive ? 1 : 0.55;
     const st = (color: string) => ({ kind: 'stroke', color, widthPx: g.lineWidthPx, opacity });

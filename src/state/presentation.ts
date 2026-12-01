@@ -16,6 +16,8 @@ export interface Presentation {
   speed: number;
   /** Automaattinen eteneminen päällä. */
   playing: boolean;
+  /** Välilyönti näyttää rastivälin kaikki reitinvalinnat kerralla (muuten yksi kerrallaan). */
+  routesTogether: boolean;
 }
 
 export const SPEED_MIN = 0.25;
@@ -29,6 +31,7 @@ export const newPresentation = (): Presentation => ({
   hiddenRoutes: [],
   speed: 1,
   playing: false,
+  routesTogether: false,
 });
 
 /** Aktiivisen radan rastivälit esitysjärjestyksessä (hajonnat haara kerrallaan). */
@@ -82,7 +85,7 @@ export type PresentationAction =
   | { type: 'presentLeg'; leg: number | null }
   | { type: 'presentStep'; dir: 1 | -1 }
   | { type: 'presentAdvance' }
-  | { type: 'presentToggle'; what: 'northUp' | 'dim' | 'showPrevious' | 'playing' }
+  | { type: 'presentToggle'; what: 'northUp' | 'dim' | 'showPrevious' | 'playing' | 'routesTogether' }
   | { type: 'presentRoute'; index: number }
   | { type: 'presentSpeed'; factor: number };
 
@@ -111,6 +114,7 @@ export function presentationReducer(p: ProjectData, pr: Presentation, a: Present
       // (reitit piilossa), viimeisen jälkeen koko rata ja taas alusta.
       if (pr.leg !== null) {
         const hidden = legRoutes(p, legs[pr.leg]).find((r) => pr.hiddenRoutes.includes(r.id));
+        if (hidden && pr.routesTogether) return { ...pr, hiddenRoutes: [] };
         if (hidden) return { ...pr, hiddenRoutes: pr.hiddenRoutes.filter((id) => id !== hidden.id) };
       }
       if (pr.leg === null) return goTo(p, pr, 0, true);
@@ -136,6 +140,7 @@ export function presentationKey(e: { key: string; ctrlKey?: boolean; metaKey?: b
   | PresentationAction
   | { type: 'exitPresentation' }
   | { type: 'toggleShortcuts' }
+  | { type: 'toggleAnimation' }
   | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   switch (e.key) {
@@ -166,6 +171,8 @@ export function presentationKey(e: { key: string; ctrlKey?: boolean; metaKey?: b
   if (k === 'D') return { type: 'presentToggle', what: 'dim' };
   if (k === 'V') return { type: 'presentToggle', what: 'showPrevious' };
   if (k === 'A') return { type: 'presentToggle', what: 'playing' };
+  if (k === 'N') return { type: 'toggleAnimation' };
+  if (k === 'R') return { type: 'presentToggle', what: 'routesTogether' };
   if (/^[1-9]$/.test(e.key)) return { type: 'presentRoute', index: Number(e.key) - 1 };
   return null;
 }

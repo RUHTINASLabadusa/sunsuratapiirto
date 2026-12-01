@@ -72,6 +72,8 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
       ['P', 'Pohjoinen / rastiväli ylös'],
       ['V', 'Edelliset välit'],
       ['A', 'Automaattinen eteneminen'],
+      ['N', 'Piirtoanimaatio'],
+      ['R', 'Reitit yksi kerrallaan / yhtä aikaa'],
       ['+ / −', 'Nopeus'],
       ['Rulla', 'Zoomaa (vakiozoom)'],
       ['Esc / F', 'Poistu'],
