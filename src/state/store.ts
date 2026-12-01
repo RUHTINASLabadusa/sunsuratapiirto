@@ -3,6 +3,7 @@ import type { LoadedMap } from '../import/loadMap';
 import type { Georef } from '../geo/georef';
 import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
+import type { OpenedProject } from '../project/file';
 import { DEFAULT_EXPORT, nearestLongSide, type CropRect, type ExportContent, type ExportOptions } from '../export/options';
 import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
 
@@ -68,6 +69,10 @@ export interface AppState {
   exportOpts: ExportOptions;
   /** Rajauskehys kartta-alueen pikseleinä (null = sovitetaan, kun näkymä avautuu). */
   exportCrop: CropRect | null;
+  /** Edellinen automaattisesti tallennettu työ, jonka voi palauttaa aloitusnäkymästä. */
+  restorable: { projectName: string; savedAt: string } | null;
+  /** Ilmoitus tallennuksesta tai virheestä (näkyy hetken). */
+  notice: { text: string; error?: boolean; id: number } | null;
 }
 
 export const initialState: AppState = {
@@ -100,6 +105,8 @@ export const initialState: AppState = {
   exportOpen: false,
   exportOpts: DEFAULT_EXPORT,
   exportCrop: null,
+  restorable: null,
+  notice: null,
 };
 
 const prefsOf = (s: AppState): Partial<Presentation> => {
@@ -143,6 +150,11 @@ export type Action =
   | { type: 'togglePresentation' }
   | { type: 'exitPresentation' }
   | { type: 'openExport' }
+  | { type: 'loadProject'; opened: OpenedProject; saved?: boolean }
+  | { type: 'markSaved'; projectName?: string }
+  | { type: 'setRestorable'; restorable: AppState['restorable'] }
+  | { type: 'notify'; text: string; error?: boolean }
+  | { type: 'clearNotice'; id: number }
   | { type: 'closeExport' }
   | { type: 'setExportOpts'; patch: Partial<Omit<ExportOptions, 'content'>> }
   | { type: 'setExportContent'; patch: Partial<ExportContent> }
@@ -276,6 +288,31 @@ export function reducer(state: AppState, action: Action): AppState {
       if (state.presentation) return { ...state, presentation: null, presentPrefs: prefsOf(state) };
       if (!state.map || state.exportOpen || presentationLegs(state.project).length === 0) return state;
       return { ...state, presentation: { ...newPresentation(), ...state.presentPrefs }, selection: null, routeDraft: null, target: null, shortcutsOpen: false };
+    case 'loadProject': {
+      const o = action.opened;
+      return {
+        ...initialState,
+        presentPrefs: state.presentPrefs,
+        exportOpts: state.exportOpts,
+        diagramHeight: state.diagramHeight,
+        projectName: o.projectName,
+        map: o.map,
+        project: o.project,
+        rotation: normalizeDegrees(o.rotation),
+        mapOpacity: clamp(o.mapOpacity, 0, 1),
+        saved: action.saved ?? true,
+        fitRequest: state.fitRequest + 1,
+        notice: state.notice,
+      };
+    }
+    case 'markSaved':
+      return { ...state, saved: true, projectName: action.projectName ?? state.projectName };
+    case 'setRestorable':
+      return { ...state, restorable: action.restorable };
+    case 'notify':
+      return { ...state, notice: { text: action.text, error: action.error, id: (state.notice?.id ?? 0) + 1 } };
+    case 'clearNotice':
+      return state.notice?.id === action.id ? { ...state, notice: null } : state;
     case 'openExport':
       if (!state.map) return state;
       return { ...state, exportOpen: true, presentation: null, selection: null, routeDraft: null, target: null, shortcutsOpen: false, importDialog: null, exportCrop: null };

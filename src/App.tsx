@@ -6,6 +6,9 @@ import { removeMarkup } from './model/markups';
 import { finishRoute } from './state/routeDraft';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { presentationKey } from './state/presentation';
+import { useProjectFile } from './project/useProjectFile';
+import { isProjectFile } from './project/file';
+import { Notice } from './components/Notice';
 import { TopBar } from './components/TopBar';
 import { ToolBar } from './components/ToolBar';
 import { MapArea } from './components/MapArea';
@@ -23,12 +26,24 @@ export function App() {
   georefOpenRef.current = state.georefOpen;
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
+  const files = useProjectFile(state, dispatch);
+  const filesRef = useRef(files);
+  filesRef.current = files;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Pelkkä Alt ei saa siirtää Chromen kohdistusta selaimen valikkoon, koska Alt+rulla ja Alt+raahaus kiertävät karttaa.
       if (e.key === 'Alt') {
         e.preventDefault();
+        return;
+      }
+      // Tallennus ja avaus toimivat myös kenttään kirjoitettaessa (estää selaimen oman tallennuksen).
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 's' || k === 'o')) {
+        e.preventDefault();
+        if (georefOpenRef.current) return;
+        if (k === 's') void filesRef.current.save(e.shiftKey);
+        else void filesRef.current.open();
         return;
       }
       if (isTypingTarget(e.target)) return;
@@ -124,9 +139,16 @@ export function App() {
     const onDrop = (e: DragEvent) => {
       if (!isFiles(e)) return;
       e.preventDefault();
-      if (!importOpen && e.dataTransfer?.files.length) {
-        dispatch({ type: 'openImport', files: Array.from(e.dataTransfer.files) });
+      const dropped = Array.from(e.dataTransfer?.files ?? []);
+      // Projektitiedosto avataan suoraan, muut tiedostot menevät tuontiin.
+      const proj = dropped.find(isProjectFile);
+      if (proj) {
+        const st = stateRef.current;
+        if (st.map && !st.saved && !window.confirm('Projektissa on tallentamattomia muutoksia. Avataanko silti toinen projekti?')) return;
+        void filesRef.current.openFile(proj);
+        return;
       }
+      if (!importOpen && dropped.length) dispatch({ type: 'openImport', files: dropped });
     };
     window.addEventListener('dragover', onOver);
     window.addEventListener('drop', onDrop);
@@ -146,9 +168,10 @@ export function App() {
 
   return (
     <div className={`app ${presenting ? 'is-presenting' : ''} ${state.exportOpen ? 'is-exporting' : ''}`}>
-      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} />}
+      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} onSave={() => void files.save()} onOpen={() => void files.open()} />}
       {!state.exportOpen && <ToolBar state={state} dispatch={dispatch} />}
-      <MapArea state={state} dispatch={dispatch} />
+      <MapArea state={state} dispatch={dispatch} onOpen={() => void files.open()} onRestore={() => void files.restore()} />
+      <Notice state={state} dispatch={dispatch} />
       {state.exportOpen ? <ExportPanel state={state} dispatch={dispatch} /> : <SidePanel state={state} dispatch={dispatch} />}
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
       {state.georefOpen && state.map && (

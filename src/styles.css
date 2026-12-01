@@ -366,3 +366,11 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .export-busy { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(10, 6, 8, 0.82); font-size: 18px; font-weight: 600; }
 .app.is-exporting > .topbar { grid-column: 1 / -1; }
 .export-panel .select-input { height: 42px; flex: none; padding: 0 10px; }
+
+/* Tallennus */
+.empty-actions { display: flex; gap: 10px; }
+.empty-actions .btn-outline { height: 36px; }
+.restore-btn { margin-top: 6px; width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; border-radius: 10px; border: 1px dashed var(--border-2); background: var(--raised); text-align: left; }
+.restore-btn:hover { border-color: var(--accent); }
+.notice { position: fixed; left: 50%; top: 68px; transform: translateX(-50%); z-index: 60; padding: 8px 16px; border-radius: 10px; background: var(--raised-2); border: 1px solid var(--border-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); font-size: 14px; pointer-events: none; }
+.notice.is-error { border-color: var(--accent); color: var(--accent-soft); }
