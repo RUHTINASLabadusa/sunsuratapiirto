@@ -8,9 +8,11 @@ interface Props {
   dispatch: (a: Action) => void;
   onSave?: () => void;
   onOpen?: () => void;
+  /** Nykyinen projektitiedosto on Google Drive -kansiossa. */
+  inDrive?: boolean;
 }
 
-export function TopBar({ state, dispatch, onSave, onOpen }: Props) {
+export function TopBar({ state, dispatch, onSave, onOpen, inDrive }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -18,7 +20,7 @@ export function TopBar({ state, dispatch, onSave, onOpen }: Props) {
         <div className="brand-text">
           <span className="brand-name">SunSu Ratapiirto</span>
           <span className="brand-sub">
-            {state.projectName} · {state.saved ? 'tallennettu' : 'tallentamatta'}
+            {state.projectName} · {state.saved ? (inDrive ? 'tallennettu Driveen' : 'tallennettu') : 'tallentamatta'}
           </span>
         </div>
       </div>
