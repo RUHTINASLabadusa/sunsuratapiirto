@@ -4,6 +4,7 @@ import type { ClassifiedFile } from '../import/classify';
 import { metersPerPixel } from '../geo/georef';
 import { CRS_LABEL } from '../geo/crs';
 import { formatBytes, formatNumber } from '../format';
+import { DEFAULT_PDF_DPI, PDF_DPI_OPTIONS } from '../import/pdf';
 
 interface Props {
   initialFiles: File[];
@@ -19,6 +20,8 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
   const [files, setFiles] = useState<File[]>(initialFiles);
   const [preview, setPreview] = useState<Preview>({ status: 'idle' });
   const [dragOver, setDragOver] = useState(false);
+  const [pdfDpi, setPdfDpi] = useState<number>(DEFAULT_PDF_DPI);
+  const [pdfPage, setPdfPage] = useState(1);
   const input = useRef<HTMLInputElement>(null);
   const plan: ImportPlan = planImport(files);
   const imported = useRef(false);
@@ -31,7 +34,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
     let cancelled = false;
     let made: LoadedMap | null = null;
     setPreview({ status: 'loading' });
-    loadMap(plan)
+    loadMap(plan, undefined, { pdfDpi, pdfPage })
       .then((map) => {
         made = map;
         if (!cancelled) setPreview({ status: 'ok', map });
@@ -43,14 +46,15 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
       if (made && !imported.current) URL.revokeObjectURL(made.url);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files]);
+  }, [files, pdfDpi, pdfPage]);
 
   const addFiles = (list: FileList | null) => {
     if (!list || list.length === 0) return;
     const incoming = Array.from(list);
     // Uusi kuva korvaa edellisen valinnan; pelkät kohdistustiedostot lisätään.
-    const hasMap = incoming.some((f) => /\.(jpe?g|png|gif|webp|kmz)$/i.test(f.name));
+    const hasMap = incoming.some((f) => /\.(jpe?g|png|gif|webp|kmz|pdf)$/i.test(f.name));
     setFiles((prev) => (hasMap ? incoming : [...prev, ...incoming]));
+    if (hasMap) setPdfPage(1);
   };
 
   const doImport = () => {
@@ -97,7 +101,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
               </button>
             </span>
             <div className="format-chips">
-              {['JPG', 'PNG', 'KMZ', 'PGW / JGW', 'JSON'].map((f) => (
+              {['JPG', 'PNG', 'PDF', 'KMZ', 'PGW / JGW', 'JSON'].map((f) => (
                 <span key={f}>{f}</span>
               ))}
             </div>
@@ -133,6 +137,37 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
             </div>
           )}
 
+          {plan.map?.role === 'pdf' && (
+            <div className="pdf-options">
+              <div className="prop-row">
+                <span className="prop-label">Tarkkuus</span>
+                <div className="segmented grow" role="group" aria-label="PDF:n tarkkuus">
+                  {PDF_DPI_OPTIONS.map((d) => (
+                    <button key={d} className={pdfDpi === d ? 'is-active' : ''} onClick={() => setPdfDpi(d)}>
+                      {d} dpi
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {preview.status === 'ok' && (preview.map.pdf?.pageCount ?? 1) > 1 && (
+                <label className="prop-row">
+                  <span className="prop-label">Sivu</span>
+                  <select className="select" value={pdfPage} onChange={(e) => setPdfPage(Number(e.target.value))} aria-label="PDF:n sivu">
+                    {Array.from({ length: preview.map.pdf!.pageCount }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1} / {preview.map.pdf!.pageCount}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <span className="small muted-2">
+                Suurempi tarkkuus näyttää kartan terävämpänä lähelle zoomattaessa, mutta vie enemmän muistia. 300 dpi vastaa hyvää tulostetta.
+                {preview.status === 'ok' && preview.map.pdf && preview.map.pdf.dpi !== pdfDpi && ` Kartta on niin iso, että tarkkuus rajattiin ${preview.map.pdf.dpi} dpi:hin.`}
+              </span>
+            </div>
+          )}
+
           {plan.map && <GeorefStatus preview={preview} />}
         </div>
         <div className="dialog-foot">
@@ -148,7 +183,7 @@ export function ImportDialog({ initialFiles, onClose, onImport }: Props) {
 }
 
 function mapDetail(f: ClassifiedFile, preview: Preview): string {
-  const kind = f.role === 'kmz' ? 'KMZ-kartta' : 'Karttakuva';
+  const kind = f.role === 'kmz' ? 'KMZ-kartta' : f.role === 'pdf' ? 'PDF-kartta' : 'Karttakuva';
   if (preview.status === 'ok') {
     return `${kind} · ${formatNumber(preview.map.width)} × ${formatNumber(preview.map.height)} px · ${formatBytes(preview.map.bytes)}`;
   }
@@ -176,7 +211,10 @@ function GeorefStatus({ preview }: { preview: Preview }) {
       <span className="small muted">
         {CRS_LABEL[map.georef.crs]} · 1 px ≈ {formatNumber(mpp, 2)} m maastossa · reittien pituudet voidaan laskea
       </span>
-      <span className="small muted-2">Lähde: {map.georef.source}</span>
+      <span className="small muted-2">
+        Lähde: {map.georef.source}
+        {map.mapScale ? ` · mittakaava 1:${formatNumber(map.mapScale)}` : ''}
+      </span>
     </div>
   );
 }

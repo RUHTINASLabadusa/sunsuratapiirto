@@ -4,6 +4,7 @@ import { parseCalibrationJson } from '../geo/calibrationJson';
 import { readKmz } from '../geo/kmz';
 import { guessCrs } from '../geo/crs';
 import { bestMatch, classify, splitName, type ClassifiedFile } from './classify';
+import { DEFAULT_PDF_DPI, renderPdf } from './pdf';
 
 export interface LoadedMap {
   name: string;
@@ -12,13 +13,20 @@ export interface LoadedMap {
   height: number;
   bytes: number;
   georef: Georef | null;
-  /** Kartan mittakaava, jos se saatiin kalibrointitiedostosta. */
+  /** Kartan mittakaava, jos se saatiin kalibrointitiedostosta tai GeoPDF:stä. */
   mapScale?: number;
+  /** PDF-kartan renderöintitiedot. */
+  pdf?: { dpi: number; page: number; pageCount: number };
+}
+
+export interface LoadOptions {
+  pdfDpi?: number;
+  pdfPage?: number;
 }
 
 export interface ImportPlan {
   files: ClassifiedFile[];
-  /** Tiedosto, josta kartta otetaan (kuva tai KMZ). */
+  /** Tiedosto, josta kartta otetaan (kuva, KMZ tai PDF). */
   map?: ClassifiedFile;
   world?: ClassifiedFile;
   json?: ClassifiedFile;
@@ -31,7 +39,8 @@ export function planImport(fileList: File[]): ImportPlan {
   const files = fileList.map(classify);
   const images = files.filter((f) => f.role === 'image').sort((a, b) => b.file.size - a.file.size);
   const kmz = files.find((f) => f.role === 'kmz');
-  const map = images[0] ?? kmz;
+  const pdf = files.filter((f) => f.role === 'pdf').sort((a, b) => b.file.size - a.file.size)[0];
+  const map = images[0] ?? kmz ?? pdf;
   const plan: ImportPlan = { files, map, ignored: [] };
   if (map && map.role === 'image') {
     plan.world = bestMatch(map.base, files.filter((f) => f.role === 'world'));
@@ -41,7 +50,7 @@ export function planImport(fileList: File[]): ImportPlan {
     if (f === plan.map || f === plan.world || f === plan.json) continue;
     let reason = 'Tiedostomuotoa ei tunnisteta';
     if (f.role === 'later') reason = laterText(f.ext);
-    else if (f.role === 'image' || f.role === 'kmz') reason = 'Vain yksi kartta kerrallaan';
+    else if (f.role === 'image' || f.role === 'kmz' || f.role === 'pdf') reason = 'Vain yksi kartta kerrallaan';
     else if (f.role === 'world' || f.role === 'json') reason = 'Kuuluu toiseen karttaan';
     plan.ignored.push({ file: f, reason });
   }
@@ -51,7 +60,6 @@ export function planImport(fileList: File[]): ImportPlan {
 function laterText(ext: string): string {
   return (
     {
-      pdf: 'PDF-kartat tulevat seuraavassa vaiheessa',
       ocd: 'OCAD-tiedostoja ei tueta',
       ppen: 'Purple Pen -radat tuodaan myöhemmässä vaiheessa',
       gpx: 'GPX-reitit tulevat myöhemmässä vaiheessa',
@@ -75,9 +83,29 @@ export const measureImage: Measure = (blob) =>
     img.src = url;
   });
 
-export async function loadMap(plan: ImportPlan, measure: Measure = measureImage): Promise<LoadedMap> {
+export async function loadMap(plan: ImportPlan, measure: Measure = measureImage, opts: LoadOptions = {}): Promise<LoadedMap> {
   const src = plan.map;
-  if (!src) throw new Error('Valitse karttakuva (JPG, PNG) tai KMZ-tiedosto.');
+  if (!src) throw new Error('Valitse karttakuva (JPG, PNG), PDF- tai KMZ-tiedosto.');
+
+  if (src.role === 'pdf') {
+    let r;
+    try {
+      r = await renderPdf(src.file, { dpi: opts.pdfDpi ?? DEFAULT_PDF_DPI, page: opts.pdfPage ?? 1 });
+    } catch (e) {
+      throw new Error(e instanceof Error && /Kuva/.test(e.message) ? e.message : 'PDF-tiedostoa ei voitu avata.');
+    }
+    const m = await measure(r.image);
+    return {
+      name: niceName(src.file.name),
+      url: m.url,
+      width: m.width,
+      height: m.height,
+      bytes: r.image.size,
+      georef: r.georef,
+      mapScale: r.mapScale,
+      pdf: { dpi: r.dpi, page: opts.pdfPage ?? 1, pageCount: r.pageCount },
+    };
+  }
 
   if (src.role === 'kmz') {
     const kmz = await readKmz(src.file);
