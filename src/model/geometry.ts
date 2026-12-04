@@ -1,6 +1,7 @@
 import type { Point } from '../geo/affine';
 import { courseGraph } from './forks';
-import { DEFAULT_LEG_GAP_MM, legKey, type Course, type ProjectData } from './project';
+import { distanceAlong, polylineLength, splitPieces } from './polyline';
+import { DEFAULT_LEG_GAP_MM, legFlagging, legKey, type Course, type ProjectData } from './project';
 
 /** IOF-ratasymbolien mitat paperimillimetreinä (ISOM 2017-2). */
 export const IOF_MM = {
@@ -9,6 +10,12 @@ export const IOF_MM = {
   finishInner: 5.0,
   finishOuter: 7.0,
   numberHeight: 4.0,
+  /** Lähtöpaikan (karttapisteen) poikkiviiva Purple Penin tapaan. */
+  mapIssueLength: 2.5,
+  mapIssueWidth: 0.6,
+  /** Viitoitetun reitin katkoviiva (ISOM 2017-2). */
+  flagDash: 2.0,
+  flagGap: 0.5,
 };
 
 export interface CourseGeometry {
@@ -19,7 +26,27 @@ export interface CourseGeometry {
   circles: { controlId: string; index: number; center: Point; r: number; color: string }[];
   finishes: { controlId: string; index: number; center: Point; rInner: number; rOuter: number; color: string }[];
   starts: { controlId: string; index: number; polygon: Point[]; color: string }[];
-  legs: { key: string; fromId: string; toId: string; index: number; path: Point[]; pieces: Point[][]; color: string; branchId: string | null; nodeKeys: string[] }[];
+  /** Lähtöpaikat: poikkiviiva a–b, paksuus widthPx. */
+  mapIssues: { controlId: string; index: number; a: Point; b: Point; widthPx: number; color: string }[];
+  /**
+   * Rastivälit: pieces = yhtenäinen viiva, flagged = viitoitettu osuus katkoviivana.
+   * flagAt = osittaisen viitoituksen rajakohta viivalla (raahattava kahva).
+   */
+  legs: {
+    key: string;
+    fromId: string;
+    toId: string;
+    index: number;
+    path: Point[];
+    pieces: Point[][];
+    flagged: Point[][];
+    flagAt?: Point;
+    color: string;
+    branchId: string | null;
+    nodeKeys: string[];
+  }[];
+  /** Katkoviivan viiva ja väli kuvapikseleinä. */
+  dashPx: [number, number];
   numbers: { controlId: string; index: number; pos: Point; text: string; color: string; key: string }[];
 }
 
@@ -137,8 +164,10 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     circles: [],
     finishes: [],
     starts: [],
+    mapIssues: [],
     legs: [],
     numbers: [],
+    dashPx: [IOF_MM.flagDash * ppm, IOF_MM.flagGap * ppm],
   };
   const pathOfLeg = (fromId: string, toId: string): Point[] => {
     const bends = course.legs[legKey(fromId, toId)]?.bends ?? [];
@@ -149,7 +178,12 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     return k === 'start' ? rStart : k === 'finish' ? rFinOut : r;
   };
   const ids = [...new Set(graph.nodes.map((n) => n.controlId))];
-  const allDiscs: (Disc & { id: string })[] = ids.map((id) => ({ id, center: p.controls[id].pos, r: radius(id) + gap }));
+  // Lähtöpaikalla ei ole ympyrää: viiva alkaa poikkiviivasta eikä katkea sen kohdalla (kuten Purple Penissä).
+  const allDiscs: (Disc & { id: string })[] = ids.map((id) => ({
+    id,
+    center: p.controls[id].pos,
+    r: p.controls[id].kind === 'mapissue' ? 0 : radius(id) + gap,
+  }));
 
   // Suunnat viereisiin rasteihin (numeron sijoittelua ja lähtökolmion suuntaa varten).
   const outDir = new Map<string, Point>();
@@ -166,7 +200,13 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     const c = p.controls[n.controlId];
     if (!drawn.has(c.id)) {
       drawn.add(c.id);
-      if (c.kind === 'start') {
+      if (c.kind === 'mapissue') {
+        const next = outDir.get(c.id);
+        const d = next ? unit(sub(next, c.pos)) : ([0, -1] as Point);
+        const half = (IOF_MM.mapIssueLength / 2) * ppm;
+        const perp: Point = len(d) > 0 ? [-d[1], d[0]] : [1, 0];
+        g.mapIssues.push({ controlId: c.id, index, a: add(c.pos, mul(perp, half)), b: add(c.pos, mul(perp, -half)), widthPx: IOF_MM.mapIssueWidth * ppm, color: n.color });
+      } else if (c.kind === 'start') {
         const next = outDir.get(c.id) ?? ([c.pos[0], c.pos[1] - 1] as Point);
         g.starts.push({ controlId: c.id, index, polygon: startPolygon(c.pos, next, rStart), color: n.color });
       } else if (c.kind === 'finish') {
@@ -195,8 +235,32 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
     const discs = allDiscs.filter((d) => d.id !== l.fromId && d.id !== l.toId);
     const from = allDiscs.find((d) => d.id === l.fromId)!;
     const to = allDiscs.find((d) => d.id === l.toId)!;
-    const pieces = cutPolyline(path, [from, to, ...discs]);
-    g.legs.push({ key: l.key, fromId: l.fromId, toId: l.toId, index, path, pieces, color: l.color, branchId: l.branchId, nodeKeys: l.nodeKeys });
+    const cut = cutPolyline(path, [from, to, ...discs].filter((d) => d.r > 0));
+    const fl = legFlagging(p, course, l.key);
+    let pieces = cut;
+    let flagged: Point[][] = [];
+    let flagAt: Point | undefined;
+    if (fl.flagging) {
+      const L = polylineLength(path);
+      const mid = fl.flagAt ? distanceAlong(path, fl.flagAt) : L / 2;
+      const [d0, d1] = fl.flagging === 'all' ? [0, L] : fl.flagging === 'begin' ? [0, mid] : [mid, L];
+      const split = splitPieces(path, cut, d0, d1);
+      pieces = split.outside;
+      flagged = split.inside;
+      if (fl.flagging !== 'all') flagAt = pointAlong(path, mid);
+    }
+    g.legs.push({ key: l.key, fromId: l.fromId, toId: l.toId, index, path, pieces, flagged, flagAt, color: l.color, branchId: l.branchId, nodeKeys: l.nodeKeys });
   });
   return g;
+}
+
+/** Piste murtoviivalla etäisyydellä d alusta. */
+export function pointAlong(path: Point[], d: number): Point {
+  let acc = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    const L = len(sub(path[i + 1], path[i]));
+    if (acc + L >= d) return add(path[i], mul(sub(path[i + 1], path[i]), L === 0 ? 0 : (d - acc) / L));
+    acc += L;
+  }
+  return path[path.length - 1];
 }

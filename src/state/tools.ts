@@ -3,6 +3,7 @@ export type Mode = 'rata' | 'reitit';
 export type ToolId =
   | 'valitse'
   | 'lahto'
+  | 'lahtopaikka'
   | 'rasti'
   | 'maali'
   | 'hajonta'
@@ -46,8 +47,11 @@ export function toolsForMode(mode: Mode): ToolDef[] {
   return [...MODE_TOOLS[mode], ...MARKUP_TOOLS];
 }
 
+/** Työkalut, joilla ei ole omaa painiketta eikä pikanäppäintä (otetaan käyttöön paneelista). */
+const HIDDEN_TOOLS: Record<Mode, ToolId[]> = { rata: ['lahtopaikka'], reitit: [] };
+
 export function isToolInMode(tool: ToolId, mode: Mode): boolean {
-  return toolsForMode(mode).some((t) => t.id === tool);
+  return toolsForMode(mode).some((t) => t.id === tool) || HIDDEN_TOOLS[mode].includes(tool);
 }
 
 /** Etsii pikanäppäintä vastaavan työkalun. Jos työkalu kuuluu toiseen tilaan, palauttaa myös sen tilan. */

@@ -17,7 +17,7 @@ export { courseVariations, MAX_VARIATIONS, type Variation } from '../model/forks
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fx = (n: number, d: number) => (Math.round(n * 10 ** d) / 10 ** d).toString();
 
-const TYPE: Record<Control['kind'], string> = { start: 'Start', control: 'Control', finish: 'Finish' };
+const TYPE: Record<Exclude<Control['kind'], 'mapissue'>, string> = { start: 'Start', control: 'Control', finish: 'Finish' };
 
 export interface IofExport {
   xml: string;
@@ -36,7 +36,8 @@ export function exportIofXml(p: ProjectData, map: PlacementMap, title: string, n
   // Rastien tunnisteet: rastikoodi, samalle koodille eri rasteissa juokseva lisäys.
   const idOf = new Map<string, string>();
   const used = new Set<string>();
-  const controls = Object.values(p.controls);
+  // IOF XML 3.0:ssa ei ole lähtöpaikkaa eikä alkuviitoitusta, joten ne jäävät pois.
+  const controls = Object.values(p.controls).filter((c): c is Control & { kind: keyof typeof TYPE } => c.kind !== 'mapissue');
   for (const c of controls) {
     let id = c.code || (c.kind === 'start' ? 'S1' : c.kind === 'finish' ? 'F1' : '31');
     for (let n = 2; used.has(id); n++) id = `${c.code}-${n}`;
@@ -72,7 +73,7 @@ export function exportIofXml(p: ProjectData, map: PlacementMap, title: string, n
     const vars = courseVariations(course);
     if (vars.length >= MAX_VARIATIONS) truncated = true;
     for (const v of vars) {
-      const ids = v.controlIds.filter((id) => p.controls[id]);
+      const ids = v.controlIds.filter((id) => p.controls[id] && p.controls[id].kind !== 'mapissue');
       if (ids.length === 0) continue;
       count++;
       const legs = ids.map((id, i) => (i === 0 ? 0 : legLengthPx(p, course, ids[i - 1], id)));
@@ -81,7 +82,7 @@ export function exportIofXml(p: ProjectData, map: PlacementMap, title: string, n
       lines.push(`      <Name>${esc(v.name)}</Name>`);
       if (mpp) lines.push(`      <Length>${Math.round(total * mpp)}</Length>`);
       ids.forEach((id, i) => {
-        const c = p.controls[id];
+        const c = p.controls[id] as Control & { kind: keyof typeof TYPE };
         const len = i > 0 && mpp ? `<LegLength>${Math.round(legs[i] * mpp)}</LegLength>` : '';
         lines.push(`      <CourseControl type="${TYPE[c.kind]}"><Control>${esc(idOf.get(id)!)}</Control>${len}</CourseControl>`);
       });

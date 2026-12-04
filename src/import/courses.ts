@@ -11,6 +11,7 @@ import {
   newId,
   type Control,
   type ControlKind,
+  type Flagging,
   type Course,
   type LegStyle,
   type ProjectData,
@@ -58,6 +59,8 @@ export interface CourseFile {
   courses: ImportedCourse[];
   /** Rastivälien kulmapisteet millimetreinä, avain `${fromKey}>${toKey}`. */
   bends: Record<string, Point[]>;
+  /** Rastivälien viitoitukset (Purple Pen), avain `${fromKey}>${toKey}`; at millimetreinä. */
+  flags?: Record<string, { flagging: Flagging; at?: Point }>;
   /** Tiedot, joita ei tuotu (esim. kielletyt alueet). */
   skipped: string[];
 }
@@ -103,6 +106,7 @@ function parsePpen(root: Element): CourseFile {
     controls: [],
     courses: [],
     bends: {},
+    flags: {},
     skipped: [],
   };
 
@@ -113,12 +117,14 @@ function parsePpen(root: Element): CourseFile {
     const loc = child(el, 'location');
     const x = num(loc?.getAttribute('x'));
     const y = num(loc?.getAttribute('y'));
-    // Karttapisteen jako ja muut erikoispisteet eivät ole rasteja.
-    if (!['normal', 'start', 'finish', 'crossing-point', 'map-exchange'].includes(kind) || x === undefined || y === undefined) {
+    // Lähtöpaikka (map-issue) on alkuviitoituksen alku. Jos kartta jaetaan lähtökolmiolla (location end),
+    // Purple Pen ei piirrä alkuviitoitusta, joten pistettä ei tuoda. Muut erikoispisteet eivät ole rasteja.
+    const mapIssue = kind === 'map-issue' && el.getAttribute('map-issue-location') !== 'end';
+    if ((!mapIssue && !['normal', 'start', 'finish', 'crossing-point', 'map-exchange'].includes(kind)) || x === undefined || y === undefined) {
       skippedKeys.add(id);
       continue;
     }
-    const k: ControlKind = kind === 'start' ? 'start' : kind === 'finish' ? 'finish' : 'control';
+    const k: ControlKind = mapIssue ? 'mapissue' : kind === 'start' ? 'start' : kind === 'finish' ? 'finish' : 'control';
     const c: ImportedControl = { key: id, kind: k, code: text(el, 'code'), mm: [x, y] };
     const cg = child(el, 'circle-gaps')?.textContent?.trim();
     if (cg) {
@@ -187,13 +193,22 @@ function parsePpen(root: Element): CourseFile {
     out.courses.push({ name: text(el, 'name') || `Rata ${out.courses.length + 1}`, numbering: kind === 'code' ? 'code' : 'order', keys, forks });
   }
 
+  const FLAGS: Record<string, Flagging> = { all: 'all', 'beginning-part': 'begin', 'end-part': 'end' };
   for (const el of children(root, 'leg')) {
+    const key = `${el.getAttribute('start-control')}>${el.getAttribute('end-control')}`;
+    const flag = child(el, 'flagging');
+    const fk = FLAGS[flag?.getAttribute('kind') ?? ''];
+    if (flag && fk) {
+      const fx = num(flag.getAttribute('x'));
+      const fy = num(flag.getAttribute('y'));
+      out.flags![key] = fk !== 'all' && fx !== undefined && fy !== undefined ? { flagging: fk, at: [fx, fy] } : { flagging: fk };
+    }
     const bends = child(el, 'bends');
     if (!bends) continue;
     const pts = children(bends, 'location')
       .map((l) => [num(l.getAttribute('x')), num(l.getAttribute('y'))])
       .filter((p): p is Point => p[0] !== undefined && p[1] !== undefined);
-    if (pts.length) out.bends[`${el.getAttribute('start-control')}>${el.getAttribute('end-control')}`] = pts;
+    if (pts.length) out.bends[key] = pts;
   }
 
   const oob = children(root, 'special-object').filter((s) => s.getAttribute('kind') === 'out-of-bounds').length;
@@ -357,7 +372,7 @@ export function applyCourseFile(p0: ProjectData, file: CourseFile, place: Placem
       continue;
     }
     if (pos[0] < 0 || pos[1] < 0 || pos[0] > map.width || pos[1] > map.height) outside++;
-    const code = c.code || (c.kind === 'start' ? 'S1' : c.kind === 'finish' ? 'F1' : c.key);
+    const code = c.code || (c.kind === 'start' ? 'S1' : c.kind === 'finish' ? 'F1' : c.kind === 'mapissue' ? 'LP1' : c.key);
     const existing = Object.values(controls).find(
       (x) => x.kind === c.kind && x.code === code && Math.hypot(x.pos[0] - pos[0], x.pos[1] - pos[1]) < Math.max(near, 1),
     );
@@ -411,6 +426,14 @@ export function applyCourseFile(p0: ProjectData, file: CourseFile, place: Placem
       const from = idOf.get(a);
       const to = idOf.get(b);
       if (from && to && onCourse.has(from) && onCourse.has(to)) legs[legKey(from, to)] = { bends: pts.map(place.mmToPixel) };
+    }
+    for (const [k, fl] of Object.entries(file.flags ?? {})) {
+      const [a, b] = k.split('>');
+      const from = idOf.get(a);
+      const to = idOf.get(b);
+      if (!from || !to || !onCourse.has(from) || !onCourse.has(to)) continue;
+      const key = legKey(from, to);
+      legs[key] = { bends: legs[key]?.bends ?? [], flagging: fl.flagging, ...(fl.at ? { flagAt: place.mmToPixel(fl.at) } : {}) };
     }
     course.legs = legs;
     courses.push(course);

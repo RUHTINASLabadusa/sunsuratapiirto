@@ -21,6 +21,7 @@ const Svg = ({ children, dash }: { children: ReactNode; dash?: boolean }) => (
 export const TOOL_ICONS: Record<ToolId, ReactNode> = {
   valitse: <Svg><path d="M5 3l14 8-6 2-2 6z" /></Svg>,
   lahto: <Svg><path d="M12 4l9 16H3z" /></Svg>,
+  lahtopaikka: <Svg><path d="M4 5h8M8 5v15" strokeDasharray="3 2" /><path d="M14 20l4-7 4 7z" /></Svg>,
   rasti: <Svg><circle cx="12" cy="12" r="8" /></Svg>,
   maali: <Svg><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /></Svg>,
   hajonta: (
