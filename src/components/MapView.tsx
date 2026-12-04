@@ -33,7 +33,7 @@ import type { Point } from '../geo/affine';
 import { olToPixel } from '../geo/pixel';
 import { metersPerPixel } from '../geo/georef';
 import { pxPerMm } from '../model/geometry';
-import { activeCourse, addControl, addFreeControl, moveControl, setFinish, setLegBends, setNumberOffset, setStart } from '../model/project';
+import { activeCourse, addControl, addFreeControl, moveControl, setFinish, setLegBends, setLegFlagging, setMapIssue, setNumberOffset, setStart } from '../model/project';
 import { MAIN, addFork, forksOf, sameSeq, seqIds, seqsContaining, type SeqRef } from '../model/forks';
 import type { AppState as S } from '../state/store';
 import type { AppState, Action } from '../state/store';
@@ -163,7 +163,7 @@ export function MapView({ state, dispatch }: Props) {
           return true;
         }
         if (!h || !h.active) return false;
-        if (st.mode === 'rata' && h.role !== 'control' && h.role !== 'bend' && h.role !== 'number') return false;
+        if (st.mode === 'rata' && h.role !== 'control' && h.role !== 'bend' && h.role !== 'flag' && h.role !== 'number') return false;
         if (st.mode === 'reitit' && (st.routeDraft || (h.role !== 'vertex' && h.role !== 'info'))) return false;
         dragging = h;
         dispatch({ type: 'beginGesture' });
@@ -227,6 +227,21 @@ export function MapView({ state, dispatch }: Props) {
           });
         } else if (dragging.role === 'control' && dragging.controlId) {
           dispatch({ type: 'edit', project: moveControl(st.project, dragging.controlId, pos), selection: { kind: 'control', id: dragging.controlId }, history: false });
+        } else if (dragging.role === 'flag' && dragging.courseId && dragging.key) {
+          // Osittaisen viitoituksen raja liukuu rastivälin viivaa pitkin.
+          const c = st.project.courses.find((x) => x.id === dragging!.courseId);
+          const [fromId, toId] = dragging.key.split('>');
+          const a = st.project.controls[fromId];
+          const b = st.project.controls[toId];
+          const fl = c?.legs[dragging.key]?.flagging;
+          if (!c || !a || !b || !fl) return;
+          const near = nearestSegment([a.pos, ...(c.legs[dragging.key]?.bends ?? []), b.pos], pos);
+          dispatch({
+            type: 'edit',
+            project: setLegFlagging(st.project, c.id, dragging.key, fl, near.point),
+            selection: { kind: 'leg', courseId: c.id, key: dragging.key },
+            history: false,
+          });
         } else if (dragging.role === 'bend' && dragging.courseId && dragging.key !== undefined && dragging.bendIndex !== undefined) {
           const c = st.project.courses.find((x) => x.id === dragging!.courseId);
           const bends = [...(c?.legs[dragging.key]?.bends ?? [])];
@@ -458,6 +473,14 @@ export function MapView({ state, dispatch }: Props) {
           dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
           return;
         }
+        case 'lahtopaikka': {
+          // Lähtöpaikka (alkuviitoituksen alku); toisen radan lähtöpaikan klikkaus käyttää sitä uudelleen.
+          const reuse = h?.role === 'control' && p.controls[h.controlId!]?.kind === 'mapissue' ? h.controlId : undefined;
+          const r = setMapIssue(p, reuse ? p.controls[reuse].pos : pos, reuse);
+          dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
+          dispatch({ type: 'setTool', tool: 'valitse' });
+          return;
+        }
         case 'maali': {
           const r = setFinish(p, pos);
           dispatch({ type: 'edit', project: r.project, selection: { kind: 'control', id: r.id } });
@@ -530,9 +553,9 @@ export function MapView({ state, dispatch }: Props) {
         return;
       }
       const h = st.mode === 'rata' || ['teksti', 'nuoli', 'korostus', 'valitse', 'gpx'].includes(st.tool) ? hitAt(e.pixel) : undefined;
-      if (h && h.active && ['control', 'bend', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap', 'trackHandle'].includes(h.role)) el.style.cursor = 'move';
+      if (h && h.active && ['control', 'bend', 'flag', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap', 'trackHandle'].includes(h.role)) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
-      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
+      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'lahtopaikka', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
     });
 
     return () => {
@@ -739,7 +762,7 @@ export function MapView({ state, dispatch }: Props) {
         selection: state.mode === 'reitit' ? (state.routeLeg ? { kind: 'leg', ...state.routeLeg } : null) : state.selection,
         ppm,
         height: map.height,
-        showOtherControls: state.mode === 'rata' && state.tool === 'rasti',
+        showOtherControls: state.mode !== 'rata' ? false : state.tool === 'rasti' ? true : state.tool === 'lahtopaikka' ? 'mapissue' : false,
       }),
     );
     const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;

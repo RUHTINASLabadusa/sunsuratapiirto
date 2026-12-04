@@ -67,3 +67,57 @@ export function revealPieces(path: Point[], pieces: Point[][], t: number): Point
 
 /** Pehmeä alku ja loppu animaatiolle. */
 export const easeInOut = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+
+/** Murtoviivan osa pituuksien a ja b välillä (alusta mitattuna). */
+export function slicePolyline(pts: Point[], a: number, b: number): Point[] {
+  if (pts.length < 2 || b <= a) return [];
+  const out: Point[] = [];
+  let acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i];
+    const q = pts[i + 1];
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const at = (d: number): Point => {
+      const t = L === 0 ? 0 : (d - acc) / L;
+      return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    };
+    const s0 = Math.max(a, acc);
+    const s1 = Math.min(b, acc + L);
+    if (s1 > s0 || (L === 0 && s0 === s1 && out.length)) {
+      if (out.length === 0) out.push(at(s0));
+      out.push(at(s1));
+    }
+    acc += L;
+    if (acc >= b) break;
+  }
+  return out.length > 1 ? out : [];
+}
+
+/**
+ * Jakaa rastivälin näkyvät palat kahteen osaan: matkalle [d0, d1] osuvat (viitoitettu, katkoviiva)
+ * ja muut (yhtenäinen viiva). Etäisyydet mitataan koko rastivälin alusta.
+ */
+export function splitPieces(path: Point[], pieces: Point[][], d0: number, d1: number): { inside: Point[][]; outside: Point[][] } {
+  const inside: Point[][] = [];
+  const outside: Point[][] = [];
+  if (d1 <= d0) return { inside, outside: pieces };
+  for (const piece of pieces) {
+    const start = distanceAlong(path, piece[0]);
+    const L = length(piece);
+    const a = Math.max(0, d0 - start);
+    const b = Math.min(L, d1 - start);
+    if (b <= 0 || a >= L || b <= a) {
+      outside.push(piece);
+      continue;
+    }
+    const before = slicePolyline(piece, 0, a);
+    const mid = slicePolyline(piece, a, b);
+    const after = slicePolyline(piece, b, L);
+    if (before.length) outside.push(before);
+    if (mid.length) inside.push(mid);
+    if (after.length) outside.push(after);
+  }
+  return { inside, outside };
+}
+
+export const polylineLength = length;
