@@ -68,6 +68,8 @@ export interface ProjectData {
   courseOpacity?: number;
   /** Viestikisan osuus, jos projekti on opetuskisan osuus tai generoinnin pohja (versio 3). */
   relay?: RelayInfo;
+  /** Kielletyt alueet monikulmioina kuvapikseleinä (tunnistettu kuvasta tai piirretty). */
+  forbidden?: Point[][];
 }
 
 /** Projektin yhteys opetuskisaan: mikä kisa ja osuus kartta on, ja GPS-seurannan hajontatiedot. */
