@@ -397,3 +397,33 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .project-item { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--raised); color: inherit; text-align: left; cursor: pointer; }
 .project-item:hover { border-color: var(--accent); }
 .project-size { width: 64px; text-align: right; }
+
+/* Profiilit ja opetuskisat (versio 3) */
+.profiles-dialog { width: min(920px, calc(100vw - 32px)); }
+.profiles-body { display: grid; grid-template-columns: 220px 1fr; min-height: 360px; }
+.profiles-list { display: flex; flex-direction: column; gap: 6px; padding: 18px 14px; border-right: 1px solid var(--border); }
+.profile-item { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.profile-item:hover { background: var(--raised); }
+.profile-item.is-active { background: var(--raised); border-color: var(--accent); }
+.profile-new { display: flex; gap: 6px; }
+.profile-new .inline-input { flex: 1; }
+.profiles-main { display: flex; flex-direction: column; gap: 14px; padding: 18px 24px; overflow-y: auto; max-height: calc(100vh - 220px); }
+.profile-head { display: flex; align-items: center; gap: 10px; }
+.profile-head h3 { margin: 0; font-size: 18px; }
+.profile-head .chip-btn.danger { align-self: center; }
+.profile-note { margin: -8px 0 0; }
+.race-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.race-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 10px; background: var(--raised); border: 1px solid var(--border-2); }
+.race-card p { margin: 0; }
+.race-head { display: flex; align-items: center; gap: 10px; }
+.leg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.leg-chip { height: 30px; padding: 0 10px; border: 1px solid var(--border-2); border-radius: 15px; background: var(--panel); color: inherit; font-size: 12px; cursor: pointer; }
+.leg-chip:hover { border-color: var(--accent); }
+.race-title { margin: 0 0 4px; font-size: 18px; }
+.leg-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.leg-table th { text-align: left; font-weight: 600; color: var(--faint); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.leg-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.warn-text { color: #ff9a74; }
+.profile-pick { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--border-2); border-radius: 10px; }
+.profile-pick legend { padding: 0 6px; }
+.check-row { display: flex; align-items: center; gap: 10px; }
