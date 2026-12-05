@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { forkingsText } from '../training/openLeg';
 import { importCourseFiles } from '../state/courseImport';
 import { exportIofXml } from '../export/iofXml';
 import { download, exportFileName } from '../export/render';
@@ -208,6 +209,12 @@ export function SidePanel({ state, dispatch }: Props) {
             <h2>Kartta</h2>
           </div>
           <span className="strong">{map.name}</span>
+          {state.project.relay && (
+            <span className="muted small" data-testid="relay-info">
+              Opetuskisa: {state.project.relay.raceName}, {state.project.relay.series} {state.project.relay.leg}. osuus
+              {state.project.relay.forkings ? ` · hajontakohdat ${forkingsText(state.project.relay.forkings)}` : ''}
+            </span>
+          )}
           <span className="muted small">
             {formatNumber(map.width)} × {formatNumber(map.height)} px
           </span>

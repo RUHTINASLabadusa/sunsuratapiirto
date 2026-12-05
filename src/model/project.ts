@@ -66,6 +66,21 @@ export interface ProjectData {
   overprint?: OverprintMode;
   /** Ratapainatuksen peittävyys 0–1 (oletus 1). */
   courseOpacity?: number;
+  /** Viestikisan osuus, jos projekti on opetuskisan osuus tai generoinnin pohja (versio 3). */
+  relay?: RelayInfo;
+}
+
+/** Projektin yhteys opetuskisaan: mikä kisa ja osuus kartta on, ja GPS-seurannan hajontatiedot. */
+export interface RelayInfo {
+  raceId: string;
+  raceName: string;
+  series: string;
+  leg: number;
+  eventId?: string;
+  /** Hajontakohdat rastinumeroina (GPS:n FORKINGS). */
+  forkings: number[][] | null;
+  /** Haarat hajontakohdittain. */
+  branches: string[][] | null;
 }
 
 export type OverprintMode = 'normal' | 'multiply';

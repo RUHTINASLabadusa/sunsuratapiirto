@@ -8,11 +8,13 @@ interface Props {
   dispatch: (a: Action) => void;
   onSave?: () => void;
   onOpen?: () => void;
+  /** Avaa profiilit ja opetuskisat. */
+  onProfiles?: () => void;
   /** Nykyinen projektitiedosto on Google Drive -kansiossa. */
   inDrive?: boolean;
 }
 
-export function TopBar({ state, dispatch, onSave, onOpen, inDrive }: Props) {
+export function TopBar({ state, dispatch, onSave, onOpen, onProfiles, inDrive }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -68,6 +70,11 @@ export function TopBar({ state, dispatch, onSave, onOpen, inDrive }: Props) {
           <SmallIcon><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></SmallIcon>
           Vie kuva
         </button>
+        {onProfiles && (
+          <button className="btn-outline" title="Profiilit ja opetuskisat" onClick={onProfiles}>
+            Profiilit
+          </button>
+        )}
         <button className="btn-outline" title="Avaa projekti (Ctrl+O)" onClick={onOpen}>
           Avaa
         </button>

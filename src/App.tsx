@@ -2,7 +2,7 @@ import { importGpxFiles, isGpxFile } from './state/gpxImport';
 import { addCourseFiles, importCourseFiles, isCourseFile } from './state/courseImport';
 import type { LoadedMap } from './import/loadMap';
 import { removeTrack } from './model/tracks';
-import { useEffect, useReducer, useRef } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { initialState, reducer, type AppState } from './state/store';
 import { deleteControl, emptyProject, removeFromCourse, setLegBends } from './model/project';
 import { removeRoute, updateRoute } from './model/routes';
@@ -24,6 +24,11 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { ProjectsDialog } from './components/ProjectsDialog';
 import { GeorefView } from './georef/GeorefView';
+import { ProfilesDialog } from './components/ProfilesDialog';
+import { useLibrary } from './training/useLibrary';
+import { loadLegImage } from './training/storage';
+import { legProject } from './training/openLeg';
+import type { TrainingLeg, TrainingRace } from './training/library';
 
 const EXPORT_KEYS = ['closeOverlays', 'toggleShortcuts', 'fit', 'zoomIn', 'zoomOut', 'rotateBy', 'northUp', 'undo', 'redo', 'openExport'];
 
@@ -37,6 +42,8 @@ export function App() {
   const files = useProjectFile(state, dispatch);
   const filesRef = useRef(files);
   filesRef.current = files;
+  const training = useLibrary();
+  const [profilesOpen, setProfilesOpen] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -201,6 +208,56 @@ export function App() {
     dispatch({ type: 'notify', text: r.text, error: r.error });
   };
 
+  // Opetuskisan osuus avataan projektiksi (kartta, kohdistus ja relay-tieto).
+  const openLeg = async (race: TrainingRace, leg: TrainingLeg) => {
+    const st = stateRef.current;
+    if (st.map && !st.saved && !window.confirm('Projektissa on tallentamattomia muutoksia. Avataanko silti osuuden kartta?')) return;
+    const image = await loadLegImage(race.id, leg.id).catch(() => null);
+    if (!image) {
+      dispatch({ type: 'notify', text: 'Osuuden karttakuvaa ei löytynyt. Tuo kisa uudelleen.', error: true });
+      return;
+    }
+    setProfilesOpen(false);
+    dispatch({ type: 'loadProject', opened: legProject(race, leg, image), saved: false });
+    dispatch({ type: 'notify', text: `Avattu: ${race.name}, ${leg.series} ${leg.leg}. osuus` });
+  };
+
+  const exportLibrary = async () => {
+    try {
+      const blob = await training.exportFile();
+      const name = `SunSu-profiilit${training.ext}`;
+      const w = window as Window & { showSaveFilePicker?: (o: unknown) => Promise<{ name: string; createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }> }> };
+      if (w.showSaveFilePicker) {
+        const h = await w.showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: 'SunSu-profiilikirjasto', accept: { 'application/zip': [training.ext] } }],
+          ...(files.driveFolder ? { startIn: files.driveFolder } : {}),
+        });
+        const out = await h.createWritable();
+        await out.write(blob);
+        await out.close();
+        dispatch({ type: 'notify', text: `Kirjasto viety: ${h.name}` });
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      }
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) dispatch({ type: 'notify', text: 'Kirjaston vienti epäonnistui.', error: true });
+    }
+  };
+
+  const importLibrary = async (file: File) => {
+    try {
+      const n = await training.importFile(file);
+      dispatch({ type: 'notify', text: `Kirjasto tuotu: ${n} kisaa` });
+    } catch (e) {
+      dispatch({ type: 'notify', text: e instanceof Error ? e.message : 'Kirjaston tuonti epäonnistui.', error: true });
+    }
+  };
+
   // Edellisen kartan kuva vapautetaan muistista, kun uusi tuodaan.
   const prevUrl = useRef<string | null>(null);
   useEffect(() => {
@@ -211,7 +268,7 @@ export function App() {
 
   return (
     <div className={`app ${presenting ? 'is-presenting' : ''} ${state.exportOpen ? 'is-exporting' : ''}`}>
-      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} inDrive={files.inDrive} onSave={() => void files.save()} onOpen={() => void files.open()} />}
+      {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} inDrive={files.inDrive} onSave={() => void files.save()} onOpen={() => void files.open()} onProfiles={() => setProfilesOpen(true)} />}
       {!state.exportOpen && <ToolBar state={state} dispatch={dispatch} />}
       <MapArea state={state} dispatch={dispatch} onOpen={() => void files.open()} onRestore={() => void files.restore()} />
       <Notice state={state} dispatch={dispatch} />
@@ -224,6 +281,17 @@ export function App() {
           onChooseFolder={() => void files.chooseDriveFolder()}
           onForgetFolder={() => void files.forgetDriveFolder()}
           onClose={files.closeProjects}
+        />
+      )}
+      {profilesOpen && (
+        <ProfilesDialog
+          library={training.library}
+          ready={training.ready}
+          onChange={training.update}
+          onOpenLeg={(race, leg) => void openLeg(race, leg)}
+          onExport={() => void exportLibrary()}
+          onImportLibrary={(f) => void importLibrary(f)}
+          onClose={() => setProfilesOpen(false)}
         />
       )}
       {state.shortcutsOpen && <ShortcutsDialog onClose={() => dispatch({ type: 'closeOverlays' })} />}
