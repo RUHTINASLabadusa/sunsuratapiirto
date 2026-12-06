@@ -44,10 +44,12 @@ export interface OverprintResult {
   forbidden: Point[][];
 }
 
-/** Onko väri ratapainatuksen violettia (myös multiply-sekoitettuna kartan päälle). */
+/** Onko väri ratapainatuksen violettia tai magentaa (myös multiply-sekoitettuna kartan päälle). */
 export function isPurple(r: number, g: number, b: number): boolean {
   if (r - g < 40 || b - g < 25) return false;
-  if (Math.abs(r - b) > 80) return false;
+  // Sävy vaihtelee IOF-violetista (166, 44, 145) Jukolan magentaan (225, 0, 125), joten sininen saa jäädä
+  // punaista selvästi pienemmäksi, kunhan se on vihreää selvästi suurempi.
+  if (b - r > 80 || r - b > 130) return false;
   // Hyvin vaaleat sävyt ovat kartan omia (esim. vaaleanpunainen alue) tai pehmennyksen reunoja.
   return g < 150 && r + b > 150;
 }
@@ -380,7 +382,7 @@ function doubleRingScore(m: Mask, x: number, y: number, { inner, outer, centre, 
 }
 
 /** Maalin ehdokkaat: kaksi sisäkkäistä ympyrää (ulomman säde 1,25–1,55 × sisemmän). Haku pienennetyllä maskilla. */
-export function finishCandidates(m: Mask, r: number, k = 30): FoundCircle[] {
+export function finishCandidates(m: Mask, r: number, k = 60): FoundCircle[] {
   const box = integral(m);
   const cands: FoundCircle[] = [];
   for (const q of [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2]) {
@@ -494,6 +496,107 @@ export function findLegs(m: Mask, nodes: { pos: Point; r: number }[], minCoverag
       legs.push([i, j]);
     }
   return legs;
+}
+
+/** Viivan suunnat, joihin ympyrän ulkopuolelta lähtee violettia (asteina 0–360, idästä myötäpäivään kuvakoordinaateissa). */
+export function spokeAngles(m: Mask, c: Point, r: number): number[] {
+  const n = 180;
+  const hit: boolean[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n, ca = Math.cos(a), sa = Math.sin(a);
+    let ok = true;
+    for (const k of [1.35, 1.6, 1.85]) if (!at(m, c[0] + ca * r * k, c[1] + sa * r * k)) ok = false;
+    hit.push(ok);
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!hit[i] || hit[(i + n - 1) % n]) continue;
+    let len = 0;
+    while (hit[(i + len) % n] && len < n) len++;
+    // Kapea osumajakso on viiva; leveä jakso on alue tai teksti.
+    if (len <= 12) out.push(((i + (len - 1) / 2) * 360) / n);
+  }
+  return out;
+}
+
+/**
+ * Seuraa viivaa ympyrän reunalta annettuun suuntaan. Suunta tarkentuu matkalla, joten viiva saa osoittaa
+ * hieman ohi ympyrän keskipisteen (ratamestarin siirtämä viiva). Palauttaa viivan loppupään.
+ */
+export function traceLine(m: Mask, c: Point, r: number, angleDeg: number, maxGap: number): Point | null {
+  const a = (angleDeg * Math.PI) / 180;
+  let dx = Math.cos(a), dy = Math.sin(a);
+  const start: Point = [c[0] + dx * r * 1.35, c[1] + dy * r * 1.35];
+  let x = start[0], y = start[1];
+  let last: Point | null = null;
+  let gap = 0, travelled = 0;
+  const step = 1.5;
+  while (gap <= maxGap) {
+    x += dx * step;
+    y += dy * step;
+    travelled += step;
+    if (x < 0 || y < 0 || x >= m.width || y >= m.height) break;
+    // Etsitään viiva kohtisuoraan pienen matkan päästä ja keskitetään siihen.
+    let found = false;
+    for (const o of [0, -1, 1, -2, 2]) {
+      const px = x - dy * o, py = y + dx * o;
+      if (at(m, px, py)) {
+        x = px;
+        y = py;
+        found = true;
+        break;
+      }
+    }
+    if (found) {
+      last = [x, y];
+      gap = 0;
+      // Suunta lähtöpisteestä nykyiseen tasoittaa sivuttaisen hapuilun.
+      if (travelled > 20) {
+        const ux = x - start[0], uy = y - start[1];
+        const l = Math.hypot(ux, uy);
+        dx = ux / l;
+        dy = uy / l;
+      }
+    } else gap += step;
+  }
+  return last && Math.hypot(last[0] - start[0], last[1] - start[1]) > r ? last : null;
+}
+
+/**
+ * Rastivälit viivoja seuraamalla: jokaisesta kohteesta lähtevä viiva seurataan loppuun, ja sen pää liitetään
+ * lähimpään kohteeseen. Löytää myös viivat, jotka eivät osoita tarkasti ympyrän keskelle.
+ */
+export function findLegsByTracing(m: Mask, nodes: { pos: Point; r: number }[], maxGapR = 3): [number, number][] {
+  const legs = new Set<string>();
+  nodes.forEach((a, i) => {
+    for (const ang of spokeAngles(m, a.pos, a.r)) {
+      const end = traceLine(m, a.pos, a.r, ang, maxGapR * a.r);
+      if (!end) continue;
+      let best = -1, bestD = Infinity;
+      nodes.forEach((b, j) => {
+        if (j === i) return;
+        const d = Math.hypot(b.pos[0] - end[0], b.pos[1] - end[1]);
+        if (d < b.r * 2.2 && d < bestD) {
+          best = j;
+          bestD = d;
+        }
+      });
+      if (best >= 0) legs.add(i < best ? `${i}-${best}` : `${best}-${i}`);
+    }
+  });
+  return [...legs].map((k) => k.split('-').map(Number) as [number, number]);
+}
+
+function mergeLegs(...lists: [number, number][][]): [number, number][] {
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  for (const [a, b] of lists.flat()) {
+    const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(a < b ? [a, b] : [b, a]);
+  }
+  return out;
 }
 
 /** Poistaa maskista ympyrät ja viivat, jotta jäljelle jää muu violetti (kielletyt alueet, tekstit). */
@@ -635,7 +738,7 @@ export function recognizeOverprint(img: RgbaImage, opts: RecognizeOptions = {}):
   const geo: { pos: Point; r: number }[] = [];
   if (start) {
     nodes.push({ pos: start.pos, kind: 'start' });
-    geo.push({ pos: start.pos, r: start.r * 0.75 });
+    geo.push({ pos: start.pos, r: start.r });
   }
   for (const c of controls) {
     nodes.push({ pos: c.pos, kind: 'control' });
@@ -645,7 +748,8 @@ export function recognizeOverprint(img: RgbaImage, opts: RecognizeOptions = {}):
     nodes.push({ pos: finish.pos, kind: 'finish' });
     geo.push({ pos: finish.pos, r: finish.r });
   }
-  const legs = findLegs(dilate(dilate(legMask(img))), geo);
+  const lm = dilate(legMask(img));
+  const legs = mergeLegs(findLegs(dilate(lm), geo), findLegsByTracing(lm, geo));
   const rest = eraseKnown(full, geo, legs, Math.max(2, r * 0.2));
   const forbidden = findForbidden(rest, Math.max(8, Math.round(r * 1.5)));
   return { radius: r, controls, start, finish, legs, nodes, forbidden };
