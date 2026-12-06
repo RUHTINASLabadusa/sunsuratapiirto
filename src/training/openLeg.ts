@@ -18,6 +18,7 @@ export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): O
       ...emptyProject,
       relay: {
         raceId: race.id,
+        legId: leg.id,
         raceName: race.name,
         series: leg.series,
         leg: leg.leg,

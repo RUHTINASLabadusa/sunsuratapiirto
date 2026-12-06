@@ -21,6 +21,8 @@ export interface RebuiltFork {
   to: number;
   /** Haarojen rastit (ilman haarautumis- ja yhdistymisrastia). */
   branches: number[][];
+  /** Haarojen kirjaimet, jos tiedetään (GPS-sivun hajontakoodeista). */
+  letters?: string[];
 }
 
 export interface RebuiltCourse {
@@ -295,4 +297,154 @@ export function compareForkings(found: number[][], expected: number[][] | null):
   const fmt = (f: number[][]) => f.map((x) => (x.length > 1 ? `${x[0]}–${x[x.length - 1]}` : String(x[0]))).join(', ') || 'ei hajontoja';
   if (fmt(found) === fmt(expected)) return null;
   return `Tunnistetut hajontakohdat (${fmt(found)}) poikkeavat GPS-sivun tiedosta (${fmt(expected)}). Tarkista hajonnat.`;
+}
+
+/** GPS-reitti kartan pikseleinä: pts = [aika lähdöstä (s), x, y, aika, x, y, …]. */
+export interface GpsTrack {
+  id?: string;
+  /** Joukkueen hajontakoodi (esim. AFIMO), kirjain per hajontakohta. */
+  forking?: string;
+  pts: number[];
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+/** Lukee latausskillin <osuus>_reitit.json-tiedoston sisällön (taulukko tai { tracks: [...] }). */
+export function parseTracks(data: unknown): GpsTrack[] {
+  const arr = Array.isArray(data) ? data : (data as { tracks?: unknown })?.tracks;
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((t): t is GpsTrack => !!t && Array.isArray((t as GpsTrack).pts) && (t as GpsTrack).pts.every((n) => typeof n === 'number'))
+    .map((t) => ({ id: t.id != null ? String(t.id) : undefined, forking: typeof t.forking === 'string' ? t.forking : undefined, pts: t.pts }));
+}
+
+/** Paras jako: jokaiselle kirjaimelle `per` solmua niin, että kustannusten summa on pienin (pienet joukot, täyshaku). */
+function bestAssignment(nodes: number[], letters: string[], per: number, cost: (node: number, letter: string) => number): Map<string, number[]> | null {
+  const slots = letters.flatMap((L) => Array.from({ length: per }, () => L));
+  if (slots.length !== nodes.length || nodes.length > 10) return null;
+  let best = Infinity;
+  let bestPick: number[] = [];
+  const pick: number[] = [];
+  const used = new Array(nodes.length).fill(false);
+  const go = (s: number, sum: number) => {
+    if (sum >= best) return;
+    if (s === slots.length) {
+      best = sum;
+      bestPick = [...pick];
+      return;
+    }
+    // Saman kirjaimen paikat ovat keskenään vaihdettavissa: valitaan solmut nousevassa järjestyksessä.
+    const minIdx = s > 0 && slots[s - 1] === slots[s] ? pick[s - 1] + 1 : 0;
+    for (let n = minIdx; n < nodes.length; n++) {
+      if (used[n]) continue;
+      used[n] = true;
+      pick.push(n);
+      go(s + 1, sum + cost(nodes[n], slots[s]));
+      pick.pop();
+      used[n] = false;
+    }
+  };
+  go(0, 0);
+  if (!bestPick.length) return null;
+  const out = new Map<string, number[]>();
+  bestPick.forEach((n, s) => out.set(slots[s], [...(out.get(slots[s]) ?? []), nodes[n]]));
+  return out;
+}
+
+/**
+ * Viestin osuuden rata GPS-reiteistä ja GPS-sivun hajontatiedosta. Hajontarastit ovat usein juoksureitin
+ * varrella, jolloin kaikki juoksijat ohittavat ne läheltä; siksi pelkkä läheisyys ei kerro haaraa. Rastit
+ * järjestetään ohitusaikojen mukaan ja jaetaan FORKINGS-tiedon mukaisiin paloihin (yhteiset rastit ja
+ * hajontakohdat), ja hajontakohdan rastit jaetaan kirjaimille niin, että kunkin kirjaimen juoksijat kulkevat
+ * omien rastiensa kautta mahdollisimman läheltä.
+ */
+export function rebuildFromTracksWithForkings(nodes: CourseNode[], tracks: GpsTrack[], radius: number, forkings: number[][]): RebuiltCourse | null {
+  const usable = tracks.filter((t) => t.pts.length >= 30 && t.forking && t.forking.length === forkings.length);
+  if (usable.length < 2 || forkings.length === 0) return null;
+  const start = nodes.findIndex((n) => n.kind === 'start');
+  const finish = nodes.findIndex((n) => n.kind === 'finish');
+  if (start < 0 || finish < 0) return null;
+  // Lähin kohta jokaiselle rastille ja reitille.
+  const near = nodes.map((n) =>
+    usable.map((t) => {
+      let d = Infinity, time = 0;
+      for (let k = 0; k + 2 < t.pts.length; k += 3) {
+        const dd = Math.hypot(t.pts[k + 1] - n.pos[0], t.pts[k + 2] - n.pos[1]);
+        if (dd < d) {
+          d = dd;
+          time = t.pts[k];
+        }
+      }
+      return { d, time };
+    }),
+  );
+  const visitedTimes = (i: number) => near[i].filter((v) => v.d <= radius).map((v) => v.time);
+  // Rastit, joiden kautta kulkee useampi juoksija; muut (esim. logot tai muiden ratojen ympyrät) jäävät pois.
+  const cands = nodes
+    .map((_, i) => i)
+    .filter((i) => nodes[i].kind === 'control' && visitedTimes(i).length >= Math.min(2, usable.length))
+    .sort((a, b) => median(visitedTimes(a)) - median(visitedTimes(b)));
+
+  const letters = forkings.map((_, f) => [...new Set(usable.map((t) => t.forking![f]))].sort());
+  // Palat: yhteisten rastien määrä ennen kutakin hajontakohtaa ja hajontakohdan koko.
+  const pieces: ({ common: number } | { fork: number; per: number })[] = [];
+  let num = 1;
+  forkings.forEach((r, f) => {
+    if (r[0] > num) pieces.push({ common: r[0] - num });
+    pieces.push({ fork: f, per: r.length });
+    num = r[r.length - 1] + 1;
+  });
+  const forkSize = pieces.reduce((a, p) => a + ('fork' in p ? p.per * letters[p.fork].length : p.common), 0);
+  const tail = cands.length - forkSize;
+  if (tail < 0) return null;
+  pieces.push({ common: tail });
+
+  const main = [start];
+  const forks: RebuiltFork[] = [];
+  const warnings: string[] = [];
+  let pos = 0;
+  let pending: { fork: number; branches: number[][]; letters: string[] } | null = null;
+  for (const p of pieces) {
+    if ('common' in p) {
+      const chunk = cands.slice(pos, pos + p.common);
+      pos += p.common;
+      if (pending && chunk.length) {
+        forks.push({ from: main[main.length - 1], to: chunk[0], branches: pending.branches, letters: pending.letters });
+        pending = null;
+      }
+      main.push(...chunk);
+      continue;
+    }
+    const chunk = cands.slice(pos, pos + p.per * letters[p.fork].length);
+    pos += chunk.length;
+    const f = p.fork;
+    const inL = (k: number, L: string) => usable[k].forking![f] === L;
+    // Kustannus: kirjaimen juoksijoiden keskimääräinen etäisyys rastista (katkaistu, jotta yksi harhareitti ei ratkaise).
+    const cost = (i: number, L: string) => {
+      const ds = near[i].filter((_, k) => inL(k, L)).map((v) => Math.min(v.d, radius * 3));
+      return ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : radius * 3;
+    };
+    const pick = bestAssignment(chunk, letters[f], p.per, cost);
+    if (!pick) {
+      warnings.push(`Hajontakohdan ${f + 1} rasteja ei voitu jakaa haaroille.`);
+      return null;
+    }
+    const branches = letters[f].map((L) =>
+      (pick.get(L) ?? []).sort((a, b) => {
+        const t = (i: number) => median(near[i].filter((_, k) => inL(k, L)).map((v) => v.time));
+        return t(a) - t(b);
+      }),
+    );
+    if (pending) {
+      // Kaksi hajontakohtaa peräkkäin ilman yhteistä rastia välissä: sisäkkäisiä hajontoja ei vielä tueta.
+      warnings.push(`Hajontakohdat ${pending.fork + 1} ja ${f + 1} ovat peräkkäin ilman yhteistä rastia; tarkista hajonnat.`);
+    }
+    pending = { fork: f, branches, letters: letters[f] };
+  }
+  if (pending) forks.push({ from: main[main.length - 1], to: finish, branches: pending.branches, letters: pending.letters });
+  main.push(finish);
+  return { main, forks, unusedLegs: [], addedLegs: [], warnings };
 }

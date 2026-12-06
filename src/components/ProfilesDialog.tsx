@@ -16,11 +16,12 @@ import {
 import { readRaceFolder, type RaceFolderResult } from '../training/raceFolder';
 import { forkingsText } from '../training/openLeg';
 import type { DirHandleLike, FileHandleLike } from '../project/driveFolder';
+import type { NewLegData } from '../training/useLibrary';
 
 interface Props {
   library: Library;
   ready: boolean;
-  onChange: (next: Library, images?: { raceId: string; files: Record<string, Blob> }) => Promise<void>;
+  onChange: (next: Library, images?: NewLegData) => Promise<void>;
   onOpenLeg: (race: TrainingRace, leg: TrainingLeg) => void;
   onExport: () => void;
   onImportLibrary: (file: File) => void;
@@ -110,7 +111,7 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
     const same = findSameRace(library, result.race);
     let lib = library;
     if (same) lib = removeRace(lib, same.id);
-    await onChange(addRace(lib, result.race, profileIds), { raceId: result.race.id, files: result.images });
+    await onChange(addRace(lib, result.race, profileIds), { raceId: result.race.id, files: result.images, tracks: result.tracks });
     if (profileIds.length && !profileIds.includes(selected)) setSelected(profileIds[0]);
     setPending(null);
   };
@@ -339,6 +340,7 @@ function ImportReview({
             <th>Kartta</th>
             <th>Kohdistus</th>
             <th>Hajontakohdat</th>
+            <th>GPS-reitit</th>
           </tr>
         </thead>
         <tbody>
@@ -351,6 +353,7 @@ function ImportReview({
                 {l.forkings ? forkingsText(l.forkings) : <span className="muted-2">ei tietoa</span>}
                 {l.branches && <span className="muted-2"> · haarat {l.branches.map((b) => b.length).join('/')}</span>}
               </td>
+              <td>{l.tracks ? l.tracks : <span className="muted-2">ei</span>}</td>
             </tr>
           ))}
         </tbody>

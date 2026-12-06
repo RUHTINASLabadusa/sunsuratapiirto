@@ -3,11 +3,12 @@ import { parseCalibrationJson } from '../geo/calibrationJson';
 import { guessCrs } from '../geo/crs';
 import { classify, splitName } from '../import/classify';
 import { newId } from '../model/project';
+import { parseTracks, type GpsTrack } from '../recognize/course';
 import type { TrainingLeg, TrainingRace } from './library';
 
 /**
  * Lukee latausskillin tekemän kisakansion: kisa.json ja jokaisesta osuudesta
- * <id>_kartta.(jpg|png), <id>_kartta.(jgw|pgw) ja <id>_kalibrointi.json.
+ * <id>_kartta.(jpg|png), <id>_kartta.(jgw|pgw), <id>_kalibrointi.json ja (valinnainen) <id>_reitit.json.
  * Ilman kisa.json-tiedostoa osuudet kootaan kalibrointi-jsoneista, joissa on osuusnumero.
  */
 
@@ -15,6 +16,8 @@ export interface RaceFolderResult {
   race: TrainingRace;
   /** Karttakuvat osuuden tunnisteen mukaan. */
   images: Record<string, File>;
+  /** Juoksijoiden GPS-reitit osuuden tunnisteen mukaan (<id>_reitit.json). */
+  tracks: Record<string, GpsTrack[]>;
   /** Huomiot, jotka näytetään tuonnissa (esim. puuttuva kohdistus). */
   warnings: string[];
 }
@@ -87,6 +90,7 @@ export async function readRaceFolder(files: File[], measure?: (f: File) => Promi
 
   const legs: TrainingLeg[] = [];
   const images: Record<string, File> = {};
+  const tracks: Record<string, GpsTrack[]> = {};
   for (const id of ids) {
     const lower = id.toLowerCase();
     const image = files.find((f) => classify(f).role === 'image' && splitName(fileName(f)).base.toLowerCase() === `${lower}_kartta`);
@@ -117,6 +121,9 @@ export async function readRaceFolder(files: File[], measure?: (f: File) => Promi
     }
     if (!georef) warnings.push(`Osuudella ${id} ei ole kohdistusta, joten metrit ja korkeusmalli eivät ole käytössä.`);
 
+    const legTracks = parseTracks(await readJson<unknown>(byName.get(`${lower}_reitit.json`)));
+    if (legTracks.length) tracks[id] = legTracks;
+
     const leg = j.leg ?? fromKisa?.leg ?? Number(id.match(/(\d+)$/)?.[1] ?? 0);
     const series = j.series ?? fromKisa?.series ?? (id.replace(/-?\d+$/, '') || 'Kisa');
     legs.push({
@@ -131,6 +138,7 @@ export async function readRaceFolder(files: File[], measure?: (f: File) => Promi
       georef,
       forkings: isNumList(j.forkings) ? j.forkings : null,
       branches: isStrList(j.branches) ? j.branches : null,
+      ...(legTracks.length ? { tracks: legTracks.length } : {}),
     });
     images[id] = image;
   }
@@ -149,5 +157,5 @@ export async function readRaceFolder(files: File[], measure?: (f: File) => Promi
     status: 'luonnos',
     legs,
   };
-  return { race, images, warnings };
+  return { race, images, tracks, warnings };
 }

@@ -75,6 +75,8 @@ export interface ProjectData {
 /** Projektin yhteys opetuskisaan: mikä kisa ja osuus kartta on, ja GPS-seurannan hajontatiedot. */
 export interface RelayInfo {
   raceId: string;
+  /** Osuuden tunniste kisassa (esim. "jukola-1"), jolla GPS-reitit haetaan kirjastosta. */
+  legId?: string;
   raceName: string;
   series: string;
   leg: number;

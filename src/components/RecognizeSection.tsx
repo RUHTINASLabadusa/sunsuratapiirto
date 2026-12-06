@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Action, AppState } from '../state/store';
 import { applyRecognition } from '../recognize/apply';
 import { recognizeMap } from '../recognize/run';
+import { loadLegTracks } from '../training/storage';
 import { formatNumber } from '../format';
 
 /**
@@ -25,7 +26,9 @@ export function RecognizeSection({ state, dispatch }: { state: AppState; dispatc
         dispatch({ type: 'notify', text: 'Kartasta ei löytynyt ratapainatusta (violetteja rastiympyröitä).', error: true });
         return;
       }
-      const a = applyRecognition(state.project, r);
+      const relay = state.project.relay;
+      const tracks = relay?.legId ? await loadLegTracks(relay.raceId, relay.legId) : null;
+      const a = applyRecognition(state.project, r, { tracks });
       dispatch({ type: 'setMode', mode: 'rata' });
       dispatch({ type: 'edit', project: a.project, selection: null });
       const s = formatNumber((performance.now() - t) / 1000, 0);

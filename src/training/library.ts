@@ -30,6 +30,8 @@ export interface TrainingLeg {
   forkings: number[][] | null;
   /** Haarat hajontakohdittain joukkueiden hajontakoodeista, esim. [["A", "B", "C"], ["D", "E"]]. */
   branches: string[][] | null;
+  /** Juoksijoiden GPS-reittien määrä (reitit säilytetään erikseen, ks. training/storage). */
+  tracks?: number;
 }
 
 export type RaceStatus = 'luonnos' | 'hyvaksytty';

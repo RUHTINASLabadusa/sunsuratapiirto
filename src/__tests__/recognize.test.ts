@@ -178,8 +178,54 @@ describe('tunnistuksen tulos projektiin', () => {
     const codes = course.controlIds.map((id) => a.project.controls[id].code);
     expect(codes).toEqual(['S1', '31', '32', 'F1']);
     expect(a.project.forbidden).toHaveLength(1);
-    expect(a.warnings).toEqual([]);
+    expect(a.warnings).toEqual([expect.stringMatching(/ei ole GPS-reittejä/)]);
     expect(a.text).toMatch(/5 rastia/);
+  });
+
+  // Reitti pisteinä 10 yksikön välein; aika = kuljettu matka.
+  const track = (forking: string, path: Point[], dy = 0) => {
+    const pts: number[] = [];
+    let t = 0;
+    for (let i = 0; i + 1 < path.length; i++) {
+      const [a, b] = [path[i], path[i + 1]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let d = 0; d < len; d += 10) pts.push(t + d, a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len + dy);
+      t += len;
+    }
+    pts.push(t, ...path[path.length - 1]);
+    return { forking, pts };
+  };
+  const viaA: Point[] = [[0, 0], [100, 0], [200, 50], [300, 0], [500, 0]];
+  const viaB: Point[] = [[0, 0], [100, 0], [200, -50], [300, 0], [500, 0]];
+  const tracks = [track('A', viaA), track('A', viaA, 4), track('B', viaB), track('B', viaB, -3)];
+
+  it('kokoaa hajonnat GPS-reiteistä, vaikka hajontarastien viivoja ei ole piirretty', () => {
+    const p: ProjectData = {
+      ...emptyProject,
+      relay: { raceId: 'k', raceName: 'Jukola 2026', series: 'Jukola', leg: 1, forkings: [[2]], branches: null },
+    };
+    const noForkLegs = { ...result, legs: [[0, 1], [4, 6]] as [number, number][] };
+    const a = applyRecognition(p, noForkLegs, { tracks });
+    const course = a.project.courses.find((c) => c.id === a.courseId)!;
+    expect(course.controlIds.map((id) => a.project.controls[id].pos[0])).toEqual([0, 100, 300, 500]);
+    const fork = course.forks![0];
+    expect(a.project.controls[fork.fromId].pos).toEqual([100, 0]);
+    expect(fork.branches.map((b) => [b.letter, ...b.controlIds.map((id) => a.project.controls[id].pos[1])])).toEqual([
+      ['A', 50],
+      ['B', -50],
+    ]);
+    expect(a.warnings).toEqual([]);
+    expect(a.text).toMatch(/GPS-reiteistä/);
+  });
+
+  it('palaa kartan viivoihin, jos reitit eivät sovi hajontatietoon', () => {
+    const p: ProjectData = {
+      ...emptyProject,
+      relay: { raceId: 'k', raceName: 'Jukola 2026', series: 'Jukola', leg: 1, forkings: [[2], [3]], branches: null },
+    };
+    const a = applyRecognition(p, result, { tracks });
+    expect(a.warnings.join(' ')).toMatch(/GPS-reiteistä ei saatu/);
+    expect(a.project.courses.find((c) => c.id === a.courseId)!.forks).toHaveLength(1);
   });
 
   it('varoittaa, jos hajontakohdat poikkeavat GPS-sivun tiedosta', () => {
