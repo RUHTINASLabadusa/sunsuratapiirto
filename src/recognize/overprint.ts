@@ -523,7 +523,7 @@ export function spokeAngles(m: Mask, c: Point, r: number): number[] {
  * Seuraa viivaa ympyrän reunalta annettuun suuntaan. Suunta tarkentuu matkalla, joten viiva saa osoittaa
  * hieman ohi ympyrän keskipisteen (ratamestarin siirtämä viiva). Palauttaa viivan loppupään.
  */
-export function traceLine(m: Mask, c: Point, r: number, angleDeg: number, maxGap: number): Point | null {
+export function traceLine(m: Mask, c: Point, r: number, angleDeg: number, maxGap: number, stop?: (x: number, y: number) => boolean): Point | null {
   const a = (angleDeg * Math.PI) / 180;
   let dx = Math.cos(a), dy = Math.sin(a);
   const start: Point = [c[0] + dx * r * 1.35, c[1] + dy * r * 1.35];
@@ -536,6 +536,8 @@ export function traceLine(m: Mask, c: Point, r: number, angleDeg: number, maxGap
     y += dy * step;
     travelled += step;
     if (x < 0 || y < 0 || x >= m.width || y >= m.height) break;
+    // Toisen kohteen ympyrään tultaessa viiva päättyy (muuten seuranta jatkuisi ympyrän kautta seuraavaan rastiväliin).
+    if (stop?.(x, y)) return [x, y];
     // Etsitään viiva kohtisuoraan pienen matkan päästä ja keskitetään siihen.
     let found = false;
     for (const o of [0, -1, 1, -2, 2]) {
@@ -570,7 +572,9 @@ export function findLegsByTracing(m: Mask, nodes: { pos: Point; r: number }[], m
   const legs = new Set<string>();
   nodes.forEach((a, i) => {
     for (const ang of spokeAngles(m, a.pos, a.r)) {
-      const end = traceLine(m, a.pos, a.r, ang, maxGapR * a.r);
+      const end = traceLine(m, a.pos, a.r, ang, maxGapR * a.r, (x, y) =>
+        nodes.some((b, j) => j !== i && Math.hypot(b.pos[0] - x, b.pos[1] - y) < b.r * 1.15),
+      );
       if (!end) continue;
       let best = -1, bestD = Infinity;
       nodes.forEach((b, j) => {
