@@ -47,6 +47,8 @@ export interface Course {
   numberSizeMm?: number;
   /** Käsin siirrettyjen numeroiden paikat rastin keskipisteestä (kuvapikseleinä), avaimena esiintymän tunniste. */
   numberOffsets?: Record<string, Point>;
+  /** Rastinumerot piilotettu kartalta. */
+  hideNumbers?: boolean;
   /** Rastien tunnisteet: järjestysnumero (1, 2A…) tai rastikoodi. */
   numbering?: 'order' | 'code';
   /** Rastivälikohtaiset tiedot, avain `${from}>${to}`. */
@@ -184,7 +186,24 @@ export function setStart(p0: ProjectData, pos: Point, existingId?: string): { pr
     const head = rest[0] && p.controls[rest[0]]?.kind === 'mapissue' ? 1 : 0;
     return { ...c, controlIds: [...rest.slice(0, head), id, ...rest.slice(head)] };
   });
+  p = inheritMapIssue(p, course.id);
   return { project: old && old !== id ? prune(p, [old]) : p, id };
+}
+
+const startIdOf = (p: ProjectData, c: Course) => c.controlIds.find((x) => p.controls[x]?.kind === 'start') ?? null;
+
+/** Jos radalla ei ole alkuviitoitusta, mutta toisella saman lähdön radalla on, käytetään samaa (myös kulmapisteet). */
+function inheritMapIssue(p: ProjectData, courseId: string): ProjectData {
+  const c = p.courses.find((x) => x.id === courseId);
+  if (!c || mapIssueOf(p, c)) return p;
+  const s = startIdOf(p, c);
+  if (!s) return p;
+  const src = p.courses.find((o) => o.id !== courseId && startIdOf(p, o) === s && mapIssueOf(p, o));
+  if (!src) return p;
+  const m = mapIssueOf(p, src)!;
+  const key = legKey(m, s);
+  const style = src.legs[key];
+  return updateCourse(p, courseId, (x) => ({ ...x, controlIds: [m, ...x.controlIds], legs: style ? { ...x.legs, [key]: style } : x.legs }));
 }
 
 /** Radan lähtöpaikka (alkuviitoituksen alku), jos sellainen on. */
@@ -203,7 +222,21 @@ export function setMapIssue(p0: ProjectData, pos: Point, existingId?: string): {
   const id = existingId ?? newId('c');
   if (!existingId) p = { ...p, controls: { ...p.controls, [id]: { id, kind: 'mapissue', pos, code: nextCode(p, 'mapissue') } } };
   const old = mapIssueOf(p, course);
-  p = updateCourse(p, course.id, (c) => ({ ...c, controlIds: [id, ...c.controlIds.filter((x) => x !== old && x !== id)] }));
+  // Sama alkuviitoitus kaikille radoille, joilla on sama lähtö (ja joilla ei ole omaa, eri lähtöpaikkaa).
+  const start = startIdOf(p, course);
+  const targets = p.courses.filter((c) => c.id === course.id || (start && startIdOf(p, c) === start && [null, old].includes(mapIssueOf(p, c))));
+  for (const t of targets) {
+    p = updateCourse(p, t.id, (c) => {
+      const legs = { ...c.legs };
+      if (old && start && old !== id) delete legs[legKey(old, start)];
+      return { ...c, controlIds: [id, ...c.controlIds.filter((x) => x !== old && x !== id)], legs };
+    });
+  }
+  if (existingId && start) {
+    // Uudelleenkäytetyn lähtöpaikan kulmapisteet toiselta radalta.
+    const src = p.courses.find((c) => c.legs[legKey(id, start)]);
+    if (src) for (const t of targets) p = updateCourse(p, t.id, (c) => ({ ...c, legs: { ...c.legs, [legKey(id, start)]: c.legs[legKey(id, start)] ?? src.legs[legKey(id, start)] } }));
+  }
   return { project: old && old !== id ? prune(p, [old]) : p, id };
 }
 
@@ -262,6 +295,15 @@ export function removeFromCourse(p: ProjectData, id: string): ProjectData {
 }
 
 function setLegStyle(p: ProjectData, courseId: string, key: string, patch: Partial<LegStyle>): ProjectData {
+  // Alkuviitoitus on yhteinen kaikille radoille, joilla on sama lähtöpaikka ja lähtö.
+  const [fromId, toId] = key.split('>');
+  if (p.controls[fromId]?.kind === 'mapissue') {
+    for (const c of p.courses) if (c.id !== courseId && c.controlIds[0] === fromId && c.controlIds.includes(toId)) p = setOneLegStyle(p, c.id, key, patch);
+  }
+  return setOneLegStyle(p, courseId, key, patch);
+}
+
+function setOneLegStyle(p: ProjectData, courseId: string, key: string, patch: Partial<LegStyle>): ProjectData {
   return updateCourse(p, courseId, (c) => {
     const legs = { ...c.legs };
     const next: LegStyle = { ...(legs[key] ?? { bends: [] }), ...patch };
@@ -328,7 +370,7 @@ export function resetNumberOffsets(p: ProjectData, courseId: string, controlId: 
   }));
 }
 
-export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm' | 'numbering' | 'numberSizeMm'>>): ProjectData {
+export function updateCourseProps(p: ProjectData, id: string, patch: Partial<Pick<Course, 'name' | 'color' | 'lineWidthMm' | 'visible' | 'legGapMm' | 'numbering' | 'numberSizeMm' | 'hideNumbers'>>): ProjectData {
   return updateCourse(p, id, (c) => ({ ...c, ...patch }));
 }
 
