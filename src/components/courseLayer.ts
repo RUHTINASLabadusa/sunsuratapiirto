@@ -17,7 +17,7 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle' | 'gap' | 'track' | 'trackHandle';
+  role: 'control' | 'leg' | 'bend' | 'flag' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle' | 'gap' | 'track' | 'trackHandle';
   /** GPX-reitti; trackHandle: handle 0 = rajauksen alku, 1 = loppu. */
   trackId?: string;
   /** Ympyrän katkon järjestysnumero ja pää (handle 0 = alku, 1 = loppu). */
@@ -52,6 +52,17 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
         stroke: new Stroke({ color: c, width: w, lineCap: 'round', lineJoin: 'round' }),
         // Lähes läpinäkyvä täyttö, jotta rastin voi valita klikkaamalla myös ympyrän sisältä.
         fill: feature.get('hit') ? new Fill({ color: 'rgba(255,255,255,0.01)' }) : undefined,
+      });
+    case 'dash': {
+      // Viitoitettu reitti: katkoviiva IOF-mitoilla (kuvapikseleistä näytön pikseleiksi).
+      const [dash, gap] = feature.get('dashPx') as [number, number];
+      return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'butt', lineJoin: 'round', lineDash: [dash / resolution, gap / resolution] }) });
+    }
+    case 'bar':
+      return new Style({ stroke: new Stroke({ color: c, width: w, lineCap: 'butt' }) });
+    case 'flag':
+      return new Style({
+        image: new RegularShape({ points: 3, radius: 7, angle: 0, fill: new Fill({ color: '#FFFFFF' }), stroke: new Stroke({ color: SELECT, width: 2 }) }),
       });
     case 'none':
       return new Style({ stroke: new Stroke({ color: 'rgba(255,255,255,0.01)', width: 12 }) });
@@ -148,7 +159,7 @@ function withAlpha(hex: string, a: number): string {
 }
 
 /** Muokkauskahvat ja valintakorostukset piirretään aina peittävinä ratapainatuksen päälle. */
-export const HANDLE_KINDS = new Set(['bend', 'halo', 'vertex', 'draft']);
+export const HANDLE_KINDS = new Set(['bend', 'flag', 'halo', 'vertex', 'draft']);
 
 /**
  * Ratapainatuksen taso. Oma className antaa tasolle oman canvasin, jolloin sille voi asettaa
@@ -183,7 +194,8 @@ interface BuildArgs {
   selection: Selection;
   ppm: number;
   height: number;
-  showOtherControls: boolean;
+  /** Muiden ratojen rastit (true) tai lähtöpaikat ('mapissue') himmennettyinä uudelleenkäyttöä varten. */
+  showOtherControls: boolean | 'mapissue';
   /** Esitystila: vain aktiivinen rata ja (jos annettu) vain nämä rastivälit. */
   /** Esitystila: näytettävät rastivälit ja piirtoanimaation eteneminen (0–1) rastiväleittäin. */
   presentation?: { legKeys: Set<string> | null; legProgress?: Record<string, number> };
@@ -254,7 +266,12 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
     for (const c of Object.values(project.controls)) {
       const hit: HitInfo = { role: 'control', controlId: c.id, active: true };
       const halo = selectedControl === c.id;
-      if (c.kind === 'start') {
+      if (c.kind === 'mapissue') {
+        const half = (IOF_MM.mapIssueLength / 2) * ppm;
+        const geom = () => new LineString([ol([c.pos[0] - half, c.pos[1]]), ol([c.pos[0] + half, c.pos[1]])]);
+        if (halo) push(geom(), { kind: 'halo', widthPx: base.widthPx });
+        push(geom(), { kind: 'bar', ...base, widthPx: IOF_MM.mapIssueWidth * ppm }, hit);
+      } else if (c.kind === 'start') {
         const poly = startPolygon(c.pos, [c.pos[0], c.pos[1] - 1], rStart);
         const geom = () => new Polygon([[...poly, poly[0]].map(ol)]);
         if (halo) push(geom(), { kind: 'halo', widthPx: base.widthPx });
@@ -269,7 +286,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
         ring(c.id, c.pos, r, { kind: 'stroke', ...base }, hit);
         gapHandles(c.id, c.pos, r);
       }
-      const off = (c.kind === 'finish' ? (IOF_MM.finishOuter / 2) * ppm : c.kind === 'start' ? rStart : r) * 1.15;
+      const off = (c.kind === 'finish' ? (IOF_MM.finishOuter / 2) * ppm : c.kind === 'start' ? rStart : c.kind === 'mapissue' ? r * 0.6 : r) * 1.15;
       push(new PointGeom(ol([c.pos[0] + off, c.pos[1] - off])), { kind: 'number', color: IOF_PURPLE, sizePx: IOF_MM.numberHeight * ppm, text: c.code, opacity: 1 });
     }
     return out;
@@ -278,9 +295,16 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
   // Muiden ratojen rastit himmennettyinä, kun lisätään rasteja (uudelleenkäyttöä varten).
   if (showOtherControls && active && part !== 'others') {
     const r = (IOF_MM.circleDiameter / 2) * ppm;
+    const kind = showOtherControls === 'mapissue' ? 'mapissue' : 'control';
+    const half = (IOF_MM.mapIssueLength / 2) * ppm;
     for (const c of Object.values(project.controls)) {
-      if (c.kind !== 'control' || courseControlIds(active).includes(c.id)) continue;
-      push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', color: active.color, widthPx: 0.3 * ppm, opacity: 0.35 }, { role: 'control', controlId: c.id, active: false });
+      if (c.kind !== kind || courseControlIds(active).includes(c.id)) continue;
+      const hit: HitInfo = { role: 'control', controlId: c.id, active: false };
+      if (kind === 'mapissue') {
+        push(new LineString([ol([c.pos[0] - half, c.pos[1]]), ol([c.pos[0] + half, c.pos[1]])]), { kind: 'bar', color: active.color, widthPx: IOF_MM.mapIssueWidth * ppm, opacity: 0.35 }, hit);
+        continue;
+      }
+      push(new CircleGeom(ol(c.pos), r), { kind: 'stroke', color: active.color, widthPx: 0.3 * ppm, opacity: 0.35 }, hit);
       push(new PointGeom(ol([c.pos[0] + r * 1.1, c.pos[1] - r * 1.1])), { kind: 'number', color: active.color, sizePx: 2.6 * ppm, text: c.code, opacity: 0.5 });
     }
   }
@@ -299,6 +323,7 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       g.legs = g.legs.filter((l) => keys.has(l.key));
       const ids = new Set(g.legs.flatMap((l) => [l.fromId, l.toId]));
       g.starts = g.starts.filter((x) => ids.has(x.controlId));
+      g.mapIssues = g.mapIssues.filter((x) => ids.has(x.controlId));
       g.circles = g.circles.filter((x) => ids.has(x.controlId));
       g.finishes = g.finishes.filter((x) => ids.has(x.controlId));
       // Numerot vain niistä esiintymistä, joihin näytettävät välit liittyvät (sama rasti voi olla radalla useasti).
@@ -312,8 +337,11 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
         const doneIds = new Set(done.flatMap((l) => [l.fromId, l.toId]));
         const fromIds = new Set(growing.map((l) => l.fromId));
         const waiting = new Set(growing.map((l) => l.toId).filter((id) => !doneIds.has(id) && !fromIds.has(id)));
-        g.legs = g.legs.map((l) => ((prog[l.key] ?? 1) < 1 ? { ...l, pieces: revealPieces(l.path, l.pieces, prog[l.key]) } : l));
+        g.legs = g.legs.map((l) =>
+          (prog[l.key] ?? 1) < 1 ? { ...l, pieces: revealPieces(l.path, l.pieces, prog[l.key]), flagged: revealPieces(l.path, l.flagged, prog[l.key]) } : l,
+        );
         g.starts = g.starts.filter((x) => !waiting.has(x.controlId));
+        g.mapIssues = g.mapIssues.filter((x) => !waiting.has(x.controlId));
         g.circles = g.circles.filter((x) => !waiting.has(x.controlId));
         g.finishes = g.finishes.filter((x) => !waiting.has(x.controlId));
         g.numbers = g.numbers.filter((x) => !waiting.has(x.controlId));
@@ -326,12 +354,19 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       const selected = isActive && leg.key === selectedLeg;
       if (selected) push(new LineString(leg.path.map(ol)), { kind: 'halo', widthPx: g.lineWidthPx });
       for (const piece of leg.pieces) push(new LineString(piece.map(ol)), st(leg.color));
+      for (const piece of leg.flagged) push(new LineString(piece.map(ol)), { ...st(leg.color), kind: 'dash', dashPx: g.dashPx });
       // Näkymätön, leveämpi osuma-alue koko rastivälille (myös katkojen kohdalle).
       push(new LineString(leg.path.map(ol)), { kind: 'none' }, { role: 'leg', courseId: course.id, key: leg.key, active: isActive });
       if (selected) {
         const bends = leg.path.slice(1, -1);
         bends.forEach((b, i) => push(new PointGeom(ol(b)), { kind: 'bend' }, { role: 'bend', courseId: course.id, key: leg.key, bendIndex: i, active: true }));
+        if (leg.flagAt) push(new PointGeom(ol(leg.flagAt)), { kind: 'flag' }, { role: 'flag', courseId: course.id, key: leg.key, active: true });
       }
+    }
+    for (const m of g.mapIssues) {
+      const geom = () => new LineString([ol(m.a), ol(m.b)]);
+      if (isActive && selectedControl === m.controlId) push(geom(), { kind: 'halo', widthPx: g.lineWidthPx });
+      push(geom(), { kind: 'bar', color: m.color, widthPx: m.widthPx, opacity }, { role: 'control', controlId: m.controlId, courseId: course.id, active: isActive });
     }
     for (const s of g.starts) {
       if (isActive && selectedControl === s.controlId) push(new Polygon([[...s.polygon, s.polygon[0]].map(ol)]), { kind: 'halo', widthPx: g.lineWidthPx });

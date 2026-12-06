@@ -144,7 +144,11 @@ export function insertIntoSeq(p: ProjectData, courseId: string, ref: SeqRef, id:
     const ids = [...seqIds(c, ref)];
     const after = afterId ? ids.lastIndexOf(afterId) : -1;
     let at: number;
-    if (after >= 0 && p.controls[ids[after]]?.kind !== 'finish') at = after + 1;
+    if (after >= 0 && p.controls[ids[after]]?.kind !== 'finish') {
+      at = after + 1;
+      // Lähtöpaikan ja lähdön väliin ei tule rasteja.
+      if (p.controls[ids[after]]?.kind === 'mapissue' && p.controls[ids[at]]?.kind === 'start') at += 1;
+    }
     else at = ids.length > 0 && p.controls[ids[ids.length - 1]]?.kind === 'finish' ? ids.length - 1 : ids.length;
     ids.splice(at, 0, id);
     return withSeq(c, ref, ids);
@@ -336,6 +340,7 @@ export function mergeCandidates(p: ProjectData, c: Course, controlId: string): F
 /** Rastin tunniste radalla (L, M, 3, 3A…) kaikista haaroista. */
 export function controlLabels(p: ProjectData, g: CourseGraph, controlId: string): string {
   const kind = p.controls[controlId]?.kind;
+  if (kind === 'mapissue') return 'LP';
   if (kind === 'start') return 'L';
   if (kind === 'finish') return 'M';
   return g.nodes
@@ -357,7 +362,10 @@ export function moveInCourse(p: ProjectData, courseId: string, from: SeqRef, fro
     const dst = [...seqIds(out, to)];
     let at = sameSeq(from, to) && fromIndex < toIndex ? toIndex - 1 : toIndex;
     if (!to.branchId) {
-      if (dst.length > 0 && p.controls[dst[0]]?.kind === 'start') at = Math.max(1, at);
+      // Lähtöpaikka ja lähtö pysyvät päälinjan alussa.
+      let head = 0;
+      while (head < dst.length && ['mapissue', 'start'].includes(p.controls[dst[head]]?.kind ?? '')) head++;
+      at = Math.max(head, at);
       if (dst.length > 0 && p.controls[dst[dst.length - 1]]?.kind === 'finish') at = Math.min(dst.length - 1, at);
     }
     at = Math.max(0, Math.min(dst.length, at));

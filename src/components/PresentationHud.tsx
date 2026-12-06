@@ -50,6 +50,7 @@ export function PresentationHud({ state, dispatch }: Props) {
     const g = courseGraph(p, course);
     const label = (id: string, branchId: string | null) => {
       const c = p.controls[id];
+      if (c?.kind === 'mapissue') return 'Lähtöpaikka';
       if (c?.kind === 'start') return 'Lähtö';
       if (c?.kind === 'finish') return 'Maali';
       const n = g.nodes.find((x) => x.controlId === id && x.seq.branchId === branchId) ?? g.nodes.find((x) => x.controlId === id);
@@ -58,6 +59,7 @@ export function PresentationHud({ state, dispatch }: Props) {
     // Rinnakkaiset välit yhdessä: "1 – 2A/2B/2C".
     const uniq = (xs: string[]) => [...new Set(xs)].join('/');
     title = `${uniq(step.legs.map((l) => label(l.fromId, l.branchId)))} – ${uniq(step.legs.map((l) => label(l.toId, l.branchId)))}`;
+    if (step.legs.every((l) => p.controls[l.fromId]?.kind === 'mapissue')) title = 'Alkuviitoitus';
     const mpp = map.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
     const geo = courseGeometry(p, course, pxPerMm(p, mpp)).legs;
     const lens = step.legs.map((l) => geo.find((x) => x.key === l.key)?.path).filter((x) => !!x).map((path) => polylineLengthPx(path!) * (mpp ?? 0));

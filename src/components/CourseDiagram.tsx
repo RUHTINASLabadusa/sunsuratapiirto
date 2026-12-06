@@ -123,8 +123,8 @@ export function CourseDiagram({ state, dispatch }: Props) {
               <div className="diagram-chips">
                 {row.ids.map((id, i) => {
                   const c = p.controls[id];
-                  const fixed = c.kind === 'start' || c.kind === 'finish';
-                  const label = c.kind === 'start' ? 'L' : c.kind === 'finish' ? 'M' : (nodes[i]?.label ?? '?');
+                  const fixed = c.kind === 'mapissue' || c.kind === 'start' || c.kind === 'finish';
+                  const label = c.kind === 'mapissue' ? 'LP' : c.kind === 'start' ? 'L' : c.kind === 'finish' ? 'M' : (nodes[i]?.label ?? '?');
                   const selected = state.selection?.kind === 'control' && state.selection.id === id;
                   const forkHere = forks.some((f) => f.fromId === id);
                   return (

@@ -6,27 +6,34 @@ import { MAIN, dropOrphanForks, forksOf, insertIntoSeq, removeEverywhere, type F
  * joten kohdistus muuttaa ne tarvittaessa maastokoordinaateiksi. Sama malli palvelee myöhemmin
  * tallennusta, IOF XML -vientiä ja automaattista ratojen luontia.
  */
-export type ControlKind = 'start' | 'control' | 'finish';
+export type ControlKind = 'mapissue' | 'start' | 'control' | 'finish';
 
 export interface Control {
   id: string;
   kind: ControlKind;
   pos: Point;
-  /** Rastikoodi (31, 32…); lähdöllä ja maalilla S1/F1. */
+  /** Rastikoodi (31, 32…); lähdöllä ja maalilla S1/F1, lähtöpaikalla LP1. */
   code: string;
   /** Ympyrän katkot [alku, loppu] asteina pohjoisesta myötäpäivään (ks. model/gaps). */
   gaps?: [number, number][];
 }
 
+/** Rastivälin viitoitus: koko väli, alkuosa (flagAt asti) tai loppuosa (flagAt-kohdasta). */
+export type Flagging = 'all' | 'begin' | 'end';
+
 export interface LegStyle {
   /** Kulmapisteet lähtörastista kohderastiin päin. */
   bends: Point[];
+  /** Viitoitus katkoviivana (IOF viitoitettu reitti). Alkuviitoitus (lähtöpaikka → lähtö) on aina viitoitettu. */
+  flagging?: Flagging;
+  /** Osittaisen viitoituksen raja: piste rastivälin viivalla (kuvapikseleinä). */
+  flagAt?: Point;
 }
 
 export interface Course {
   id: string;
   name: string;
-  /** Rastit järjestyksessä: lähtö, rastit, maali. */
+  /** Rastit järjestyksessä: (lähtöpaikka), lähtö, rastit, maali. */
   controlIds: string[];
   color: string;
   /** Viivan paksuus paperimillimetreinä (IOF 0,35 mm). */
@@ -112,8 +119,8 @@ export function activeCourse(p: ProjectData): Course | undefined {
 
 function nextCode(p: ProjectData, kind: ControlKind): string {
   const used = new Set(Object.values(p.controls).map((c) => c.code));
-  if (kind === 'start' || kind === 'finish') {
-    const prefix = kind === 'start' ? 'S' : 'F';
+  if (kind !== 'control') {
+    const prefix = kind === 'start' ? 'S' : kind === 'finish' ? 'F' : 'LP';
     for (let i = 1; ; i++) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
   }
   for (let i = 31; ; i++) if (!used.has(String(i))) return String(i);
@@ -166,9 +173,34 @@ export function setStart(p0: ProjectData, pos: Point, existingId?: string): { pr
   const course = activeCourse(p)!;
   const id = existingId ?? newId('c');
   if (!existingId) p = { ...p, controls: { ...p.controls, [id]: { id, kind: 'start', pos, code: nextCode(p, 'start') } } };
-  const old = course.controlIds[0] && p.controls[course.controlIds[0]]?.kind === 'start' ? course.controlIds[0] : null;
-  p = updateCourse(p, course.id, (c) => ({ ...c, controlIds: [id, ...c.controlIds.filter((x) => x !== old)] }));
-  return { project: old ? prune(p, [old]) : p, id };
+  const old = course.controlIds.find((x) => p.controls[x]?.kind === 'start') ?? null;
+  p = updateCourse(p, course.id, (c) => {
+    const rest = c.controlIds.filter((x) => x !== old && x !== id);
+    // Lähtö tulee lähtöpaikan (alkuviitoituksen alun) jälkeen.
+    const head = rest[0] && p.controls[rest[0]]?.kind === 'mapissue' ? 1 : 0;
+    return { ...c, controlIds: [...rest.slice(0, head), id, ...rest.slice(head)] };
+  });
+  return { project: old && old !== id ? prune(p, [old]) : p, id };
+}
+
+/** Radan lähtöpaikka (alkuviitoituksen alku), jos sellainen on. */
+export function mapIssueOf(p: ProjectData, course: Course): string | null {
+  const id = course.controlIds[0];
+  return id && p.controls[id]?.kind === 'mapissue' ? id : null;
+}
+
+/**
+ * Asettaa aktiivisen radan lähtöpaikan, josta alkuviitoitus kulkee lähtökolmioon (korvaa vanhan).
+ * existingId käyttää toisen radan lähtöpaikkaa uudelleen.
+ */
+export function setMapIssue(p0: ProjectData, pos: Point, existingId?: string): { project: ProjectData; id: string } {
+  let p = ensureCourse(p0);
+  const course = activeCourse(p)!;
+  const id = existingId ?? newId('c');
+  if (!existingId) p = { ...p, controls: { ...p.controls, [id]: { id, kind: 'mapissue', pos, code: nextCode(p, 'mapissue') } } };
+  const old = mapIssueOf(p, course);
+  p = updateCourse(p, course.id, (c) => ({ ...c, controlIds: [id, ...c.controlIds.filter((x) => x !== old && x !== id)] }));
+  return { project: old && old !== id ? prune(p, [old]) : p, id };
 }
 
 /** Asettaa radan maalin (korvaa vanhan). */
@@ -225,13 +257,27 @@ export function removeFromCourse(p: ProjectData, id: string): ProjectData {
   return prune(q, before);
 }
 
-export function setLegBends(p: ProjectData, courseId: string, key: string, bends: Point[]): ProjectData {
+function setLegStyle(p: ProjectData, courseId: string, key: string, patch: Partial<LegStyle>): ProjectData {
   return updateCourse(p, courseId, (c) => {
     const legs = { ...c.legs };
-    if (bends.length === 0) delete legs[key];
-    else legs[key] = { ...legs[key], bends };
+    const next: LegStyle = { ...(legs[key] ?? { bends: [] }), ...patch };
+    if (!next.flagging) {
+      delete next.flagging;
+      delete next.flagAt;
+    }
+    if (next.bends.length === 0 && !next.flagging) delete legs[key];
+    else legs[key] = next;
     return { ...c, legs };
   });
+}
+
+export function setLegBends(p: ProjectData, courseId: string, key: string, bends: Point[]): ProjectData {
+  return setLegStyle(p, courseId, key, { bends });
+}
+
+/** Asettaa rastivälin viitoituksen (null poistaa). Osittaisen viitoituksen raja on oletuksena välin puolivälissä. */
+export function setLegFlagging(p: ProjectData, courseId: string, key: string, flagging: Flagging | null, flagAt?: Point): ProjectData {
+  return setLegStyle(p, courseId, key, { flagging: flagging ?? undefined, flagAt: flagging && flagging !== 'all' ? flagAt : undefined });
 }
 
 /** Lisää radattoman rastin (Kaikki rastit -näkymä). */
@@ -288,6 +334,14 @@ export function removeCourse(p: ProjectData, id: string): ProjectData {
   const courses = p.courses.filter((c) => c.id !== id);
   const q = { ...p, courses, activeCourseId: p.activeCourseId === id ? (courses[0]?.id ?? null) : p.activeCourseId };
   return prune(q, courseControlIds(course));
+}
+
+/** Rastivälin viitoitus; alkuviitoitus (lähtöpaikasta alkava väli) on aina koko matkalta viitoitettu. */
+export function legFlagging(p: ProjectData, course: Course, key: string): { flagging: Flagging | null; flagAt?: Point } {
+  const [fromId] = key.split('>');
+  if (p.controls[fromId]?.kind === 'mapissue') return { flagging: 'all' };
+  const l = course.legs[key];
+  return { flagging: l?.flagging ?? null, flagAt: l?.flagAt };
 }
 
 /** Rastin järjestysnumero radalla (1, 2…); lähdöllä ja maalilla null. */
