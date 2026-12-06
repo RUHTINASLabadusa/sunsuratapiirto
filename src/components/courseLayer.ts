@@ -66,6 +66,9 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
       });
     case 'none':
       return new Style({ stroke: new Stroke({ color: 'rgba(255,255,255,0.01)', width: 12 }) });
+    case 'forbidden':
+      // Kielletty alue (IOF 709): pystyraidoitus ja reunaviiva.
+      return new Style({ fill: new Fill({ color: forbiddenPattern() ?? withAlpha(IOF_PURPLE, 0.3) }), stroke: new Stroke({ color: c, width: w }) });
     case 'halo':
       return new Style({ stroke: new Stroke({ color: 'rgba(246,58,100,0.35)', width: w * 5, lineCap: 'round', lineJoin: 'round' }) });
     case 'number': {
@@ -150,6 +153,23 @@ function styleFn(feature: FeatureLike, resolution: number): Style | Style[] {
     default:
       return new Style();
   }
+}
+
+let pattern: CanvasPattern | null | undefined;
+/** Violetti pystyraidoitus kiellettyjen alueiden täyttöön (luodaan kerran). */
+function forbiddenPattern(): CanvasPattern | null {
+  if (pattern !== undefined) return pattern;
+  pattern = null;
+  if (typeof document === 'undefined') return pattern;
+  const cv = document.createElement('canvas');
+  cv.width = 8;
+  cv.height = 8;
+  const ctx = cv.getContext('2d');
+  if (!ctx) return pattern;
+  ctx.fillStyle = IOF_PURPLE;
+  ctx.fillRect(0, 0, 3, 8);
+  pattern = ctx.createPattern(cv, 'repeat');
+  return pattern;
 }
 
 function withAlpha(hex: string, a: number): string {
@@ -256,6 +276,13 @@ export function buildCourseFeatures({ project, selection, ppm, height, showOther
       [0, 1].forEach((end) => push(new PointGeom(ol(pointAt(center, r, g[end]))), { kind: 'bend' }, { role: 'gap', controlId, gapIndex: i, handle: end, active: true }));
     });
   };
+
+  // Kielletyt alueet piirretään ratojen alle.
+  if (part !== 'others')
+    for (const poly of project.forbidden ?? []) {
+      if (poly.length < 3) continue;
+      push(new Polygon([[...poly, poly[0]].map(ol)]), { kind: 'forbidden', color: IOF_PURPLE, widthPx: 0.35 * ppm, opacity: 1 });
+    }
 
   // Kaikki rastit -näkymä: jokainen rasti koodeineen, ei ratoja eikä rastivälejä.
   if (project.showAll && !presentation) {

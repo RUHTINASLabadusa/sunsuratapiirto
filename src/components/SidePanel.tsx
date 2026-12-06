@@ -34,6 +34,7 @@ import { ForkPanel } from './ForkPanel';
 import { RoutePanel } from './RoutePanel';
 import { TrackPanel } from './TrackPanel';
 import { MarkupPanel } from './MarkupPanel';
+import { RecognizeSection } from './RecognizeSection';
 import { EyeClosed, EyeOpen } from './icons';
 import { clearGaps, removeGap } from '../model/gaps';
 
@@ -227,6 +228,7 @@ export function SidePanel({ state, dispatch }: Props) {
           <span className="muted small">
             {formatNumber(map.width)} × {formatNumber(map.height)} px
           </span>
+          <RecognizeSection state={state} dispatch={dispatch} />
           {map.georef && mpp ? (
             <span className="muted small">
               {CRS_LABEL[map.georef.crs]} · 1 px ≈ {formatNumber(mpp, 2)} m

@@ -1,4 +1,6 @@
 import JSZip from 'jszip';
+import type { GpsTrack } from '../recognize/course';
+import { parseTracks } from '../recognize/course';
 import { checkLibrary, emptyLibrary, normalizeLibrary, type Library } from './library';
 
 /**
@@ -9,6 +11,8 @@ import { checkLibrary, emptyLibrary, normalizeLibrary, type Library } from './li
 const DB = 'sunsu-profiilit';
 const META = 'meta';
 const IMAGES = 'images';
+/** Osuuksien GPS-reitit (versio 2): hajontojen kokoaminen tunnistuksessa. */
+const TRACKS = 'tracks';
 export const LIBRARY_EXT = '.sunsuprofiili';
 
 function open(): Promise<IDBDatabase> {
@@ -17,10 +21,10 @@ function open(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB ei ole käytettävissä'));
       return;
     }
-    const req = indexedDB.open(DB, 1);
+    const req = indexedDB.open(DB, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore(META);
-      req.result.createObjectStore(IMAGES);
+      const db = req.result;
+      for (const s of [META, IMAGES, TRACKS]) if (!db.objectStoreNames.contains(s)) db.createObjectStore(s);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -70,30 +74,52 @@ export async function loadLegImage(raceId: string, legId: string): Promise<Blob 
   return (await tx<Blob>(IMAGES, 'readonly', (s) => s.get(imageKey(raceId, legId)))) ?? null;
 }
 
-/** Poistaa karttakuvat kisoilta, joita kirjastossa ei enää ole. */
-export async function pruneImages(lib: Library): Promise<void> {
-  const keep = new Set(lib.races.flatMap((r) => r.legs.map((l) => imageKey(r.id, l.id))));
-  const keys = (await tx<IDBValidKey[]>(IMAGES, 'readonly', (s) => s.getAllKeys())) ?? [];
-  const drop = keys.filter((k) => !keep.has(String(k)));
-  if (drop.length) await tx(IMAGES, 'readwrite', (s) => drop.forEach((k) => s.delete(k)));
+export async function saveLegTracks(raceId: string, tracks: Record<string, GpsTrack[]>): Promise<void> {
+  await tx(TRACKS, 'readwrite', (s) => {
+    for (const [legId, t] of Object.entries(tracks)) s.put(t, imageKey(raceId, legId));
+  });
 }
 
-/** Tekee .sunsuprofiili-tiedoston. getImage antaa osuuden karttakuvan (puuttuva jätetään pois). */
-export async function buildLibraryFile(lib: Library, getImage: (raceId: string, legId: string) => Promise<Blob | null>): Promise<Blob> {
+export async function loadLegTracks(raceId: string, legId: string): Promise<GpsTrack[] | null> {
+  try {
+    return (await tx<GpsTrack[]>(TRACKS, 'readonly', (s) => s.get(imageKey(raceId, legId)))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Poistaa karttakuvat ja reitit kisoilta, joita kirjastossa ei enää ole. */
+export async function pruneImages(lib: Library): Promise<void> {
+  const keep = new Set(lib.races.flatMap((r) => r.legs.map((l) => imageKey(r.id, l.id))));
+  for (const store of [IMAGES, TRACKS]) {
+    const keys = (await tx<IDBValidKey[]>(store, 'readonly', (s) => s.getAllKeys())) ?? [];
+    const drop = keys.filter((k) => !keep.has(String(k)));
+    if (drop.length) await tx(store, 'readwrite', (s) => drop.forEach((k) => s.delete(k)));
+  }
+}
+
+/** Tekee .sunsuprofiili-tiedoston. getImage antaa osuuden karttakuvan (puuttuva jätetään pois), getTracks reitit. */
+export async function buildLibraryFile(
+  lib: Library,
+  getImage: (raceId: string, legId: string) => Promise<Blob | null>,
+  getTracks: (raceId: string, legId: string) => Promise<GpsTrack[] | null> = async () => null,
+): Promise<Blob> {
   const zip = new JSZip();
   zip.file('kirjasto.json', JSON.stringify(lib, null, 1));
   for (const r of lib.races)
     for (const l of r.legs) {
       const img = await getImage(r.id, l.id);
       if (img) zip.file(`kartat/${r.id}/${l.mapFile}`, img, { compression: 'STORE' });
+      const t = await getTracks(r.id, l.id);
+      if (t?.length) zip.file(`reitit/${r.id}/${l.id}.json`, JSON.stringify(t));
     }
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/zip' });
 }
 
 const TYPE_BY_EXT: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
-/** Avaa .sunsuprofiili-tiedoston: kirjasto ja karttakuvat avaimella raceId/legId. */
-export async function readLibraryFile(file: Blob): Promise<{ library: Library; images: Record<string, Blob> }> {
+/** Avaa .sunsuprofiili-tiedoston: kirjasto, karttakuvat ja reitit avaimella raceId/legId. */
+export async function readLibraryFile(file: Blob): Promise<{ library: Library; images: Record<string, Blob>; tracks: Record<string, GpsTrack[]> }> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(file);
@@ -104,14 +130,20 @@ export async function readLibraryFile(file: Blob): Promise<{ library: Library; i
   if (!json) throw new Error('Tiedosto ei ole SunSu-profiilikirjasto.');
   const library = checkLibrary(JSON.parse(await json.async('string')));
   const images: Record<string, Blob> = {};
+  const tracks: Record<string, GpsTrack[]> = {};
   for (const r of library.races)
     for (const l of r.legs) {
+      const tf = zip.file(`reitit/${r.id}/${l.id}.json`);
+      if (tf) {
+        const t = parseTracks(JSON.parse(await tf.async('string')));
+        if (t.length) tracks[imageKey(r.id, l.id)] = t;
+      }
       const f = zip.file(`kartat/${r.id}/${l.mapFile}`);
       if (!f) continue;
       const ext = l.mapFile.split('.').pop()?.toLowerCase() ?? 'png';
       images[imageKey(r.id, l.id)] = new Blob([await f.async('arraybuffer')], { type: TYPE_BY_EXT[ext] ?? 'image/png' });
     }
-  return { library, images };
+  return { library, images, tracks };
 }
 
 /** Yhdistää tuodun kirjaston nykyiseen: samat profiilit (id) yhdistetään, kisat lisätään. */
