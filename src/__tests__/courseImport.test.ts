@@ -27,6 +27,7 @@ const PPEN = `\uFEFF<course-scribe-event>
   <course-control id="21" control="1"><next course-control="22" /></course-control>
   <course-control id="22" control="5" />
   <leg id="1" start-control="1" end-control="2"><bends><location x="20" y="20" /></bends></leg>
+  <leg id="2" start-control="5" end-control="6"><flagging kind="end-part" x="80" y="50" /><bends><location x="80" y="50" /></bends></leg>
   <special-object id="1" kind="out-of-bounds"><location x="1" y="1" /></special-object>
 </course-scribe-event>`;
 
@@ -52,15 +53,17 @@ describe('Purple Pen -tuonti', () => {
     expect(f.format).toBe('ppen');
     expect(f.mapScale).toBe(10000);
     expect(f.mapFile).toBe('kartta.pdf');
-    expect(f.controls.map((c) => c.key)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(f.controls.map((c) => c.key)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(f.controls.find((c) => c.key === '7')?.kind).toBe('mapissue');
     const [h, l] = f.courses;
     expect(h.name).toBe('Hajonta');
     expect(h.keys).toEqual(['1', '2', '5', '6']);
     expect(h.forks).toEqual([{ fromKey: '2', branches: [['3'], ['4']] }]);
-    // Karttapisteen jako jätetään pois.
-    expect(l.keys).toEqual(['1', '5']);
+    // Lähtöpaikka (map-issue) on radan ensimmäinen piste, josta alkuviitoitus kulkee lähtöön.
+    expect(l.keys).toEqual(['7', '1', '5']);
     expect(l.numbering).toBe('code');
     expect(f.bends['1>2']).toEqual([[20, 20]]);
+    expect(f.flags?.['5>6']).toEqual({ flagging: 'end', at: [80, 50] });
     expect(f.skipped).toContain('1 kiellettyä aluetta');
   });
 

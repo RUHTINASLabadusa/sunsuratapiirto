@@ -46,3 +46,10 @@ export function branchLengthPx(p: ProjectData, course: Course, branchId: string)
     .legs.filter((l) => l.branchId === branchId)
     .reduce((s, l) => s + legLengthPx(p, course, l.fromId, l.toId), 0);
 }
+
+/** Alkuviitoituksen (lähtöpaikasta lähtöön) pituus pikseleinä; 0, jos radalla ei ole lähtöpaikkaa. Sisältyy radan pituuteen. */
+export function markedStartLengthPx(p: ProjectData, course: Course): number {
+  const [a, b] = course.controlIds;
+  if (!a || !b || p.controls[a]?.kind !== 'mapissue') return 0;
+  return legLengthPx(p, course, a, b);
+}

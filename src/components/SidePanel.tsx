@@ -23,8 +23,11 @@ import {
   setLegBends,
   updateCourseProps,
   type ProjectData,
+  mapIssueOf,
+  setLegFlagging,
+  type Flagging,
 } from '../model/project';
-import { courseLengthRangePx, legLengthPx } from '../model/length';
+import { courseLengthRangePx, legLengthPx, markedStartLengthPx } from '../model/length';
 import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge } from '../model/forks';
 import { ColorField } from './ColorField';
 import { ForkPanel } from './ForkPanel';
@@ -38,6 +41,7 @@ import { clearGaps, removeGap } from '../model/gaps';
 const TOOL_HINTS: Record<string, string> = {
   valitse: 'Klikkaa rastia tai rastiväliä valitaksesi sen. Rasteja ja kulmapisteitä voi siirtää vetämällä.',
   lahto: 'Klikkaa kartalle lähtökolmion paikka. Kolmio osoittaa ensimmäiseen rastiin.',
+  lahtopaikka: 'Klikkaa kartalle lähtöpaikka, josta alkuviitoitus kulkee lähtökolmioon. Himmeät lähtöpaikat ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   rasti: 'Klikkaa kartalle seuraavan rastin paikka. Jos rasti on valittuna, uusi tulee sen jälkeen. Himmeät rastit ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   maali: 'Klikkaa kartalle maalin paikka.',
   hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
@@ -57,7 +61,7 @@ interface Props {
 }
 
 export function SidePanel({ state, dispatch }: Props) {
-  const tool = toolsForMode(state.mode).find((t) => t.id === state.tool);
+  const tool = state.tool === 'lahtopaikka' ? { label: 'Lähtöpaikka' } : toolsForMode(state.mode).find((t) => t.id === state.tool);
   const p = state.project;
   const map = state.map;
   const mpp = map?.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
@@ -137,6 +141,7 @@ export function SidePanel({ state, dispatch }: Props) {
           {p.courses.map((c) => {
             const isActive = !p.showAll && c.id === p.activeCourseId;
             const len = kmRange(courseLengthRangePx(p, c));
+            const marked = markedStartLengthPx(p, c);
             return (
               <div
                 key={c.id}
@@ -161,7 +166,11 @@ export function SidePanel({ state, dispatch }: Props) {
                     }}
                   />
                 ) : (
-                  <span className={`grow ${isActive ? 'strong' : 'muted'}`} onDoubleClick={() => setRenaming(c.id)} title="Kaksoisklikkaa nimetäksesi">
+                  <span
+                    className={`grow ${isActive ? 'strong' : 'muted'}`}
+                    onDoubleClick={() => setRenaming(c.id)}
+                    title={`Kaksoisklikkaa nimetäksesi${len && marked > 0 && mpp ? `. Pituus sisältää alkuviitoituksen ${formatNumber(Math.round(marked * mpp))} m.` : ''}`}
+                  >
                     {c.name}
                     {len ? ` · ${len}` : ''}
                   </span>
@@ -310,7 +319,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   const ctrlId = sel?.kind === 'control' ? sel.id : sel?.kind === 'gap' ? sel.controlId : null;
   const gapRow = (id: string) => {
     const gaps = p.controls[id]?.gaps ?? [];
-    if (p.controls[id]?.kind === 'start') return null;
+    if (p.controls[id]?.kind === 'start' || p.controls[id]?.kind === 'mapissue') return null;
     return (
       <div className="gap-box">
         <div className="prop-row">
@@ -352,7 +361,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
       <section className="panel-section">
         <div className="section-head">
           <h2>Valittu</h2>
-          <span className="strong">{c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${c.code}`}</span>
+          <span className="strong">{c.kind === 'mapissue' ? 'Lähtöpaikka' : c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${c.code}`}</span>
         </div>
         <label className="prop-row">
           <span className="prop-label">Rastikoodi</span>
@@ -378,6 +387,28 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
   if (ctrlId && p.controls[ctrlId]) {
     const c = p.controls[ctrlId];
     const g = courseGraph(p, course);
+    if (c.kind === 'mapissue') {
+      const marked = markedStartLengthPx(p, course);
+      return (
+        <section className="panel-section">
+          <div className="section-head">
+            <h2>Valittu</h2>
+            <span className="strong">Lähtöpaikka</span>
+          </div>
+          <span className="muted small">
+            Alkuviitoitus kulkee lähtöpaikasta lähtökolmioon katkoviivana.
+            {mpp && marked > 0 ? ` Pituus ${formatNumber(Math.round(marked * mpp))} m, ja se sisältyy radan pituuteen.` : ''} Siirrä lähtöpaikkaa vetämällä ja lisää
+            alkuviitoitukseen kulmapisteitä Alt+klikkaamalla viivaa.
+          </span>
+          <span className="muted small">
+            {p.courses.filter((x) => x.controlIds.includes(c.id)).length > 1 ? `Käytössä ${p.courses.filter((x) => x.controlIds.includes(c.id)).length} radalla` : 'Vain tällä radalla'}
+          </span>
+          <button className="chip-btn" onClick={() => edit(removeFromCourse(p, c.id), null)}>
+            Poista alkuviitoitus (Delete)
+          </button>
+        </section>
+      );
+    }
     const title = c.kind === 'start' ? 'Lähtö' : c.kind === 'finish' ? 'Maali' : `Rasti ${controlLabels(p, g, c.id)}`;
     const usedCount = p.courses.filter((x) => courseControlIds(x).includes(c.id)).length;
     const candidates = mergeCandidates(p, course, c.id);
@@ -403,6 +434,11 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           {usedCount > 1 ? `Käytössä ${usedCount} radalla` : 'Vain tällä radalla'}
         </span>
         {gapRow(c.id)}
+        {c.kind === 'start' && course.controlIds.includes(c.id) && !mapIssueOf(p, course) && (
+          <button className="chip-btn" onClick={() => dispatch({ type: 'setTool', tool: 'lahtopaikka' })}>
+            Lisää alkuviitoitus
+          </button>
+        )}
         {Object.keys(course.numberOffsets ?? {}).some((k) => k.startsWith(`${c.id}|`)) && (
           <button className="chip-btn" onClick={() => edit(resetNumberOffsets(p, course.id, c.id))}>
             Palauta numeron automaattinen paikka
@@ -441,13 +477,14 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
     const lbl = (id: string) => controlLabels(p, g, id);
     const bends = course.legs[sel.key]?.bends ?? [];
     const len = legLengthPx(p, course, fromId, toId);
+    const isMarkedStart = p.controls[fromId]?.kind === 'mapissue';
+    const flagging = course.legs[sel.key]?.flagging ?? '';
+    const legSel = { kind: 'leg' as const, courseId: course.id, key: sel.key };
     return (
       <section className="panel-section">
         <div className="section-head">
           <h2>Valittu</h2>
-          <span className="strong">
-            Rastiväli {lbl(fromId)}–{lbl(toId)}
-          </span>
+          <span className="strong">{isMarkedStart ? 'Alkuviitoitus' : `Rastiväli ${lbl(fromId)}–${lbl(toId)}`}</span>
         </div>
         {mpp && <span className="muted small">Pituus {formatNumber(len * mpp)} m (kulmapisteiden kautta)</span>}
         {!mpp && km(len) === null && <span className="muted small">Pituus näkyy, kun kartta on kohdistettu</span>}
@@ -461,6 +498,29 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           )}
         </div>
         <span className="muted small">Lisää kulmapiste Alt+klikkaamalla viivaa. Siirrä vetämällä, poista Deletellä.</span>
+        {isMarkedStart ? (
+          <span className="muted small">Alkuviitoitus piirretään aina katkoviivana, ja sen pituus sisältyy radan pituuteen.</span>
+        ) : (
+          <>
+            <label className="prop-row">
+              <span className="prop-label">Viitoitus</span>
+              <select
+                className="select"
+                value={flagging}
+                aria-label="Viitoitus"
+                onChange={(e) => edit(setLegFlagging(p, course.id, sel.key, (e.target.value || null) as Flagging | null, course.legs[sel.key]?.flagAt), legSel)}
+              >
+                <option value="">Ei viitoitusta</option>
+                <option value="all">Koko rastiväli</option>
+                <option value="begin">Alkuosa</option>
+                <option value="end">Loppuosa</option>
+              </select>
+            </label>
+            {(flagging === 'begin' || flagging === 'end') && (
+              <span className="muted small">Viitoitettu osuus piirretään katkoviivana. Siirrä viitoituksen rajaa vetämällä kolmiokahvaa viivaa pitkin.</span>
+            )}
+          </>
+        )}
       </section>
     );
   }
