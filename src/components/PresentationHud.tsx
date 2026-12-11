@@ -88,7 +88,14 @@ export function PresentationHud({ state, dispatch }: Props) {
       </div>
       <div className="present-flags">{flags.join(' · ')}</div>
       {hint && <div className="present-hint">→ seuraava väli · välilyönti etenee · V edelliset välit · ? pikanäppäimet · Esc poistuu</div>}
-      <div className="present-controls" onMouseDown={(e) => e.preventDefault()}>
+      <div
+        className="present-controls"
+        // Painikkeet eivät vie näppäimistön fokusta (välilyönti ja nuolet ohjaavat esitystä). Valikoita ei estetä,
+        // koska estetty mousedown estää myös valikon avautumisen.
+        onMouseDown={(e) => {
+          if (!(e.target instanceof HTMLSelectElement)) e.preventDefault();
+        }}
+      >
         <button className="present-btn present-arrow" title="Edellinen väli (←)" onClick={() => dispatch({ type: 'presentStep', dir: -1 })}>‹</button>
         <button className="present-btn present-arrow" title="Seuraava väli (→)" onClick={() => dispatch({ type: 'presentStep', dir: 1 })}>›</button>
         <span className="present-divider" />
@@ -110,7 +117,10 @@ export function PresentationHud({ state, dispatch }: Props) {
               aria-label="Hajonnat esitystilassa"
               title="Hajontojen esitys (H)"
               value={pr.forkMode}
-              onChange={(e) => dispatch({ type: 'presentForkMode', mode: e.target.value as typeof pr.forkMode })}
+              onChange={(e) => {
+                dispatch({ type: 'presentForkMode', mode: e.target.value as typeof pr.forkMode });
+                e.target.blur();
+              }}
             >
               {FORK_MODES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -123,7 +133,10 @@ export function PresentationHud({ state, dispatch }: Props) {
                 className="present-select"
                 aria-label="Näytettävä hajonta"
                 value={Math.min(pr.variation, variations.length - 1)}
-                onChange={(e) => dispatch({ type: 'presentVariation', index: Number(e.target.value) })}
+                onChange={(e) => {
+                  dispatch({ type: 'presentVariation', index: Number(e.target.value) });
+                  e.target.blur();
+                }}
               >
                 {variations.map((v, i) => (
                   <option key={i} value={i}>

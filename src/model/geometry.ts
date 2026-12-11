@@ -215,7 +215,18 @@ export function courseGeometry(p: ProjectData, course: Course, ppm: number): Cou
         g.circles.push({ controlId: c.id, index, center: c.pos, r, color: n.color });
       }
     }
-    if (n.label) {
+    if (n.label && !course.hideNumbers) {
+      // Sama rasti usealla haaralla samalla numerolla: yksi merkintä, kirjaimet peräkkäin (esim. 5ABC).
+      const same = g.numbers.filter((x) => x.controlId === c.id);
+      if (same.some((x) => x.text === n.label)) return;
+      const m = n.label.match(/^(\d+)([A-Z]+)$/);
+      const join = m && same.find((x) => x.text.match(/^(\d+)[A-Z]+$/)?.[1] === m[1]);
+      if (m && join) {
+        const letters = [...new Set([...join.text.slice(m[1].length), ...m[2]])].sort().join('');
+        join.text = `${m[1]}${letters}`;
+        if (join.color !== n.color) join.color = course.color;
+        return;
+      }
       const manual = course.numberOffsets?.[n.key];
       let pos: Point;
       if (manual) pos = [c.pos[0] + manual[0], c.pos[1] + manual[1]];

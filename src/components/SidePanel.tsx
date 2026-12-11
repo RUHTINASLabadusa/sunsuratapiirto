@@ -30,6 +30,7 @@ import {
 import { courseLengthRangePx, legLengthPx, markedStartLengthPx } from '../model/length';
 import { addFork, controlLabels, courseGraph, forksOf, mergeCandidates, setMerge } from '../model/forks';
 import { ColorField } from './ColorField';
+import { Toggle } from './Toggle';
 import { ForkPanel } from './ForkPanel';
 import { RoutePanel } from './RoutePanel';
 import { TrackPanel } from './TrackPanel';
@@ -566,6 +567,14 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           <option value="code">Rastikoodi</option>
         </select>
       </label>
+      <div className="prop-row">
+        <span className="prop-label" />
+        <Toggle
+          checked={!course.hideNumbers}
+          label="Näytä rastinumerot"
+          onChange={() => edit(updateCourseProps(p, course.id, { hideNumbers: course.hideNumbers ? undefined : true }))}
+        />
+      </div>
       <label className="prop-row">
         <span className="prop-label">Paksuus</span>
         <input

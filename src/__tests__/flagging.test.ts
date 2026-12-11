@@ -9,6 +9,7 @@ import {
   setLegBends,
   setLegFlagging,
   setMapIssue,
+  addCourse,
   setStart,
   type ProjectData,
 } from '../model/project';
@@ -161,5 +162,32 @@ describe('Purple Pen -tuonti: alkuviitoitus ja viitoitukset', () => {
     const file = parseCourseFile(PPEN.replace('map-issue-location="beginning"', 'map-issue-location="end"'));
     expect(file.controls.some((c) => c.kind === 'mapissue')).toBe(false);
     expect(file.courses[0].keys).toEqual(['1', '2', '3']);
+  });
+});
+
+describe('yhteinen alkuviitoitus', () => {
+  it('saman lähdön toinen rata saa saman alkuviitoituksen ja kulmapisteet', () => {
+    const { p, mi, s } = course();
+    const bent = setLegBends(p, activeCourse(p)!.id, legKey(mi, s), [[50, 20]]);
+    const second = addCourse(bent);
+    const r = setStart(second, [100, 0], s);
+    const c2 = activeCourse(r.project)!;
+    expect(c2.controlIds).toEqual([mi, s]);
+    expect(c2.legs[legKey(mi, s)].bends).toEqual([[50, 20]]);
+    // Kulmapisteen muutos päivittyy molemmille radoille.
+    const moved = setLegBends(r.project, c2.id, legKey(mi, s), [[60, 30]]);
+    expect(moved.courses.map((c) => c.legs[legKey(mi, s)]?.bends)).toEqual([[[60, 30]], [[60, 30]]]);
+  });
+
+  it('uusi lähtöpaikka vaihtuu kaikille saman lähdön radoille, mutta ei eri lähdön radalle', () => {
+    const { p, mi, s } = course();
+    const second = setStart(addCourse(p), [100, 0], s).project;
+    const other = setStart(addCourse(second), [400, 0]).project;
+    const back = { ...other, activeCourseId: other.courses[0].id };
+    const r = setMapIssue(back, [5, 5]);
+    expect(r.project.courses[0].controlIds[0]).toBe(r.id);
+    expect(r.project.courses[1].controlIds[0]).toBe(r.id);
+    expect(r.project.courses[2].controlIds[0]).not.toBe(r.id);
+    expect(r.project.controls[mi]).toBeUndefined();
   });
 });
