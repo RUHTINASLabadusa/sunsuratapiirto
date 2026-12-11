@@ -25,6 +25,7 @@ import { ImportDialog } from './components/ImportDialog';
 import { ProjectsDialog } from './components/ProjectsDialog';
 import { GeorefView } from './georef/GeorefView';
 import { ProfilesDialog } from './components/ProfilesDialog';
+import { ReviewCard } from './components/ReviewCard';
 import { useLibrary } from './training/useLibrary';
 import { loadLegImage } from './training/storage';
 import { legProject } from './training/openLeg';
@@ -270,7 +271,17 @@ export function App() {
     <div className={`app ${presenting ? 'is-presenting' : ''} ${state.exportOpen ? 'is-exporting' : ''}`}>
       {state.exportOpen ? <ExportHeader state={state} dispatch={dispatch} /> : <TopBar state={state} dispatch={dispatch} inDrive={files.inDrive} onSave={() => void files.save()} onOpen={() => void files.open()} onProfiles={() => setProfilesOpen(true)} />}
       {!state.exportOpen && <ToolBar state={state} dispatch={dispatch} />}
-      <MapArea state={state} dispatch={dispatch} onOpen={() => void files.open()} onRestore={() => void files.restore()} />
+      <MapArea
+        state={state}
+        dispatch={dispatch}
+        onOpen={() => void files.open()}
+        onRestore={() => void files.restore()}
+        overlay={
+          state.project.relay ? (
+            <ReviewCard state={state} dispatch={dispatch} library={training.library} onChange={(l) => training.update(l)} onOpenLeg={(race, leg) => void openLeg(race, leg)} />
+          ) : null
+        }
+      />
       <Notice state={state} dispatch={dispatch} />
       {state.exportOpen ? <ExportPanel state={state} dispatch={dispatch} /> : <SidePanel state={state} dispatch={dispatch} />}
       {files.projectsOpen && (
