@@ -1,6 +1,7 @@
 import type { Affine } from '../geo/affine';
 import type { Crs } from '../geo/crs';
-import { newId } from '../model/project';
+import type { Point } from '../geo/affine';
+import { courseControlIds, newId, type Control, type Course } from '../model/project';
 
 /**
  * Ratojen opetuksen kirjasto (versio 3). Profiili (Jukola, Venla, Viestiliiga tai oma) kokoaa
@@ -32,6 +33,18 @@ export interface TrainingLeg {
   branches: string[][] | null;
   /** Juoksijoiden GPS-reittien määrä (reitit säilytetään erikseen, ks. training/storage). */
   tracks?: number;
+  /** Hajontaryhmä (esim. "A"): saman ryhmän osuuksilla on yhteinen runko ja hajonnat jaetaan niiden kesken. */
+  group?: string;
+  /** Nicon tarkistama tulkinta (vaihe 3). Puuttuu, kunnes osuus on tarkistettu. */
+  review?: LegReview;
+}
+
+/** Osuuden tarkistettu rata kartan pikseleinä: rastit, rata (lähtöpaikka, K-piste, hajonnat) ja kielletyt alueet. */
+export interface LegReview {
+  reviewedAt: string;
+  controls: Record<string, Control>;
+  course: Course;
+  forbidden?: Point[][];
 }
 
 export type RaceStatus = 'luonnos' | 'hyvaksytty';
@@ -156,3 +169,49 @@ export function findSameRace(lib: Library, race: TrainingRace): TrainingRace | u
 }
 
 export const legLabel = (l: TrainingLeg) => `${l.series} ${l.leg}.`;
+
+function updateLeg(lib: Library, raceId: string, legId: string, f: (l: TrainingLeg) => TrainingLeg): Library {
+  return { ...lib, races: lib.races.map((r) => (r.id !== raceId ? r : { ...r, legs: r.legs.map((l) => (l.id === legId ? f(l) : l)) })) };
+}
+
+/** Tallentaa osuuden tarkistetun radan. Vain radan käyttämät rastit tallennetaan. Kisa palaa luonnokseksi, jos se oli hyväksytty. */
+export function saveLegReview(lib: Library, raceId: string, legId: string, controls: Record<string, Control>, course: Course, forbidden?: Point[][]): Library {
+  const used = courseControlIds(course).filter((id) => controls[id]);
+  const review: LegReview = {
+    reviewedAt: new Date().toISOString(),
+    controls: Object.fromEntries(used.map((id) => [id, controls[id]])),
+    course: { ...course, visible: true },
+    ...(forbidden?.length ? { forbidden } : {}),
+  };
+  const next = updateLeg(lib, raceId, legId, (l) => ({ ...l, review }));
+  return setRaceStatus(next, raceId, 'luonnos');
+}
+
+export function clearLegReview(lib: Library, raceId: string, legId: string): Library {
+  return setRaceStatus(
+    updateLeg(lib, raceId, legId, ({ review: _r, ...l }) => l),
+    raceId,
+    'luonnos',
+  );
+}
+
+export function setLegGroup(lib: Library, raceId: string, legId: string, group: string | null): Library {
+  return updateLeg(lib, raceId, legId, ({ group: _g, ...l }) => (group ? { ...l, group } : l));
+}
+
+/** Kisan voi hyväksyä, kun kaikki sen osuudet on tarkistettu. */
+export const canApprove = (race: TrainingRace) => race.legs.length > 0 && race.legs.every((l) => !!l.review);
+
+export function setRaceStatus(lib: Library, raceId: string, status: RaceStatus): Library {
+  return {
+    ...lib,
+    races: lib.races.map((r) => (r.id !== raceId || r.status === status || (status === 'hyvaksytty' && !canApprove(r)) ? r : { ...r, status })),
+  };
+}
+
+/** Kisan seuraava tarkistamaton osuus annetun osuuden jälkeen (kiertäen alkuun). */
+export function nextUnreviewed(race: TrainingRace, afterLegId?: string): TrainingLeg | null {
+  const i = race.legs.findIndex((l) => l.id === afterLegId);
+  const order = [...race.legs.slice(i + 1), ...race.legs.slice(0, Math.max(0, i + 1))];
+  return order.find((l) => !l.review && l.id !== afterLegId) ?? null;
+}

@@ -442,3 +442,23 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .recognize .btn-outline { justify-content: center; }
 .recognize-warnings { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; }
 .recognize .prop-row { justify-content: space-between; }
+
+/* Opetuskisan tarkistus (V3 vaihe 3) */
+.review-card { position: absolute; left: 16px; top: 16px; z-index: 4; width: 340px; max-height: calc(100% - 100px); overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; background: rgba(20, 11, 14, 0.94); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.review-card.is-closed { width: auto; }
+.review-head { display: flex; align-items: center; gap: 8px; }
+.review-head .badge { flex-shrink: 0; }
+.review-toggle { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.review-race { margin: -4px 0 0; }
+.review-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.review-check { display: flex; gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.review-icon { flex: 0 0 18px; height: 18px; border-radius: 9px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.review-check.is-ok .review-icon { background: rgba(0, 161, 77, 0.2); color: #5fd99a; }
+.review-check.is-warn .review-icon { background: rgba(255, 110, 62, 0.2); color: #FF6E3E; }
+.review-check.is-error .review-icon { background: rgba(246, 58, 100, 0.22); color: #F63A64; }
+.review-check.is-ok { color: var(--muted); }
+.review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.review-race-approve { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-2); }
+.review-card .recognize { display: flex; flex-direction: column; gap: 6px; }
+.leg-chip.is-reviewed { border-color: rgba(0, 161, 77, 0.6); }
+.leg-check { color: #5fd99a; font-weight: 700; }

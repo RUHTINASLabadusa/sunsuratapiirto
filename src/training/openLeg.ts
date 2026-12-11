@@ -2,7 +2,7 @@ import { emptyProject } from '../model/project';
 import type { OpenedProject } from '../project/file';
 import type { TrainingLeg, TrainingRace } from './library';
 
-/** Opetuskisan osuus avattavaksi projektiksi: kartta, kohdistus ja relay-tieto, ei vielä ratoja. */
+/** Opetuskisan osuus avattavaksi projektiksi: kartta, kohdistus ja relay-tieto sekä tarkistettu rata, jos osuus on jo tarkistettu. */
 export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): OpenedProject {
   return {
     projectName: `${race.name} – ${leg.series} ${leg.leg}. osuus`,
@@ -16,6 +16,14 @@ export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): O
     },
     project: {
       ...emptyProject,
+      ...(leg.review
+        ? {
+            controls: structuredClone(leg.review.controls),
+            courses: [structuredClone(leg.review.course)],
+            activeCourseId: leg.review.course.id,
+            ...(leg.review.forbidden ? { forbidden: structuredClone(leg.review.forbidden) } : {}),
+          }
+        : {}),
       relay: {
         raceId: race.id,
         legId: leg.id,
