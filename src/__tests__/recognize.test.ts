@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type { Point } from '../geo/affine';
-import { isPurple, recognizeOverprint } from '../recognize/overprint';
+import { isPurple, isPurpleOnWater, recognizeOverprint } from '../recognize/overprint';
 import { canvas } from './overprintCanvas';
 import { compareForkings, eulerPath, forkingsOf, rebuildCourse, type CourseNode } from '../recognize/course';
 import { applyRecognition } from '../recognize/apply';
@@ -17,6 +17,13 @@ describe('violetin tunnistus', () => {
     expect(isPurple(0, 0, 0)).toBe(false);
     expect(isPurple(255, 255, 255)).toBe(false);
     expect(isPurple(190, 110, 50)).toBe(false);
+  });
+
+  it('tunnistaa veden päälle multiply-sekoitetun violetin, mutta ei vettä, mustaa tai sinistä viivaa', () => {
+    expect(isPurpleOnWater(20, 20, 90)).toBe(true);
+    expect(isPurpleOnWater(0, 160, 230)).toBe(false);
+    expect(isPurpleOnWater(20, 20, 20)).toBe(false);
+    expect(isPurpleOnWater(0, 100, 200)).toBe(false);
   });
 });
 
@@ -216,6 +223,30 @@ describe('tunnistuksen tulos projektiin', () => {
     ]);
     expect(a.warnings).toEqual([]);
     expect(a.text).toMatch(/GPS-reiteistä/);
+  });
+
+  it('valitsee lähdön ehdokkaista GPS-reittien avulla, kun kolmio ei löytynyt varmana', () => {
+    const p: ProjectData = {
+      ...emptyProject,
+      relay: { raceId: 'k', raceName: 'Jukola 2025', series: 'Jukola', leg: 1, forkings: [[2]], branches: null },
+    };
+    // Lähtö puuttuu; ehdokkaina väärä kolmio (radan ulkopuolella) ja oikea, heikompi kolmio.
+    const noStart = {
+      ...result,
+      start: null,
+      nodes: result.nodes.slice(1),
+      legs: [] as [number, number][],
+      startAlternatives: [
+        { pos: [900, 900] as Point, r: 28, score: 0.8 },
+        { pos: [0, 0] as Point, r: 28, score: 0.65 },
+      ],
+      finishAlternatives: [{ pos: [500, 0] as Point, r: 20, score: 1 }],
+    };
+    const a = applyRecognition(p, noStart, { tracks });
+    const course = a.project.courses.find((c) => c.id === a.courseId)!;
+    expect(course.controlIds.map((id) => a.project.controls[id].pos)).toEqual([[0, 0], [100, 0], [300, 0], [500, 0]]);
+    expect(a.project.controls[course.controlIds[0]].kind).toBe('start');
+    expect(course.forks![0].branches.map((b) => b.letter)).toEqual(['A', 'B']);
   });
 
   it('palaa kartan viivoihin, jos reitit eivät sovi hajontatietoon', () => {

@@ -42,6 +42,12 @@ export interface OverprintResult {
   /** Kaikki kohteet: 0 = lähtö (jos löytyi), sitten rastit, viimeisenä maali (jos löytyi). */
   nodes: { pos: Point; kind: 'start' | 'control' | 'finish' }[];
   forbidden: Point[][];
+  /**
+   * Muut lähtö- ja maaliehdokkaat parhausjärjestyksessä. Kun juoksijoiden GPS-reitit tunnetaan, lähdöksi ja
+   * maaliksi valitaan ehdokas, jonka kautta reitit kulkevat ensimmäisenä ja viimeisenä.
+   */
+  startAlternatives?: FoundCircle[];
+  finishAlternatives?: FoundCircle[];
 }
 
 /** Onko väri ratapainatuksen violettia tai magentaa (myös multiply-sekoitettuna kartan päälle). */
@@ -63,14 +69,22 @@ export function isDarkPurple(r: number, g: number, b: number): boolean {
   return r - g >= 70 && g < 70 && b >= g && b < r;
 }
 
+/**
+ * Multiply-sekoitettu violetti veden (sininen) päällä: lähes musta tummansininen, esim. (20, 20, 90).
+ * Tällaista sävyä ei ole kartan omissa väreissä (vesi on vaaleansininen, rantaviiva musta).
+ */
+export function isPurpleOnWater(r: number, g: number, b: number): boolean {
+  return b >= 70 && b - r >= 50 && g <= 40 && r <= 50;
+}
+
 /** Maski rastiväliviivoille: violetti sekä tumman pohjan päälle painettu violetti. */
-export function legMask(img: RgbaImage): Mask {
+export function legMask(img: RgbaImage, water = false): Mask {
   const { width, height, data } = img;
   const bits = new Uint8Array(width * height);
   for (let i = 0, p = 0; p < bits.length; p++, i += 4) {
     if (data[i + 3] < 128) continue;
     const r = data[i], g = data[i + 1], b = data[i + 2];
-    if (isPurple(r, g, b) || isDarkPurple(r, g, b)) bits[p] = 1;
+    if (isPurple(r, g, b) || isDarkPurple(r, g, b) || (water && isPurpleOnWater(r, g, b))) bits[p] = 1;
   }
   return { width, height, bits };
 }
@@ -311,7 +325,7 @@ function topCandidates(cands: FoundCircle[], k: number): FoundCircle[] {
  * Lähtökolmion ehdokkaat. Kolmion koko vaihtelee kartoittain, joten ympäröivän ympyrän sädettä haetaan
  * välillä 0,5–1,9 × rastiympyrän säde. Haku tehdään pienennetyllä maskilla, tarkennus täydellä.
  */
-export function startCandidates(m: Mask, r: number, exclude: FoundCircle[], k = 8): FoundCircle[] {
+export function startCandidates(m: Mask, r: number, exclude: FoundCircle[], k = 8, minScore = 0.75): FoundCircle[] {
   const box = integral(m);
   const angles = Array.from({ length: 30 }, (_, i) => (i * (2 * Math.PI) / 3) / 30);
   const sizes = [0.5, 0.65, 0.8, 0.95, 1.1, 1.3, 1.5, 1.7, 1.9].map((q) => q * r);
@@ -332,7 +346,7 @@ export function startCandidates(m: Mask, r: number, exclude: FoundCircle[], k = 
             bestA = a;
           }
         }
-        if (best > 0.75) cands.push({ pos: [x, y], r: R, score: best, angle: bestA } as FoundCircle);
+        if (best > minScore) cands.push({ pos: [x, y], r: R, score: best, angle: bestA } as FoundCircle);
       }
   }
   return topCandidates(cands, k);
@@ -723,16 +737,26 @@ export function recognizeOverprint(img: RgbaImage, opts: RecognizeOptions = {}):
   const fine = (c: FoundCircle): FoundCircle => ({ ...c, pos: [c.pos[0] * f + f / 2, c.pos[1] * f + f / 2] as Point, r: c.r * f });
   // Maali: paras tarkennettu kaksoisympyrä. Sen sisempi ympyrä löytyy usein myös rastina, joten rasteja ei suljeta pois haussa.
   let finish: FoundCircle | null = null;
+  const finishAlts: FoundCircle[] = [];
   for (const c of finishCandidates(small, r / f)) {
     const fc = refineFinish(mask, fine(c), 3 * f + 2, r);
+    if (fc.score > 0.45) finishAlts.push(fc);
     if (fc.score > 0.5 && (!finish || fc.score > finish.score)) finish = fc;
   }
   let controls = circles.filter((c) => !finish || Math.hypot(c.pos[0] - finish.pos[0], c.pos[1] - finish.pos[1]) > finish.r * 0.8);
   // Lähtö: paras tarkennettu kolmio, joka ei ole rastin tai maalin kohdalla.
   let start: FoundCircle | null = null;
   const notStart = [...exclude, ...(finish ? [scaleDown(finish)] : [])];
-  for (const c of startCandidates(small, r / f, notStart)) {
-    const sc = refineStart(mask, fine(c), f + 1);
+  // Lähtökolmio on usein veden tai tumman pinnan päällä (Jukola), joten sen haussa käytetään laajempaa maskia.
+  const startFull = legMask(img, true);
+  const startMask = dilate(startFull);
+  const startSmall = dilate(downscaleMask(startFull, f));
+  const startAlts: FoundCircle[] = [];
+  // Ehdokkaiksi kelpaavat heikommatkin kolmiot (esim. multiply-sekoitettuna veden päällä), mutta lähdöksi
+  // valitaan ilman GPS-reittejä vain selvä kolmio.
+  for (const c of startCandidates(startSmall, r / f, notStart, 80, 0.45)) {
+    const sc = refineStart(startMask, fine(c), f + 1);
+    if (sc.score > 0.6) startAlts.push({ pos: sc.pos, r: sc.r, score: sc.score });
     if (sc.score > 0.7 && (!start || sc.score > start.score)) start = { pos: sc.pos, r: sc.r, score: sc.score };
   }
   // Kolmion sisältä voi löytyä heikko "ympyrä"; se ei ole rasti.
@@ -756,5 +780,23 @@ export function recognizeOverprint(img: RgbaImage, opts: RecognizeOptions = {}):
   const legs = mergeLegs(findLegs(dilate(lm), geo), findLegsByTracing(lm, geo));
   const rest = eraseKnown(full, geo, legs, Math.max(2, r * 0.2));
   const forbidden = findForbidden(rest, Math.max(8, Math.round(r * 1.5)));
-  return { radius: r, controls, start, finish, legs, nodes, forbidden };
+  const byScore = (a: FoundCircle, b: FoundCircle) => b.score - a.score;
+  return {
+    radius: r,
+    controls,
+    start,
+    finish,
+    legs,
+    nodes,
+    forbidden,
+    startAlternatives: dedupe(startAlts.sort(byScore)).slice(0, 8),
+    finishAlternatives: dedupe(finishAlts.sort(byScore)).slice(0, 8),
+  };
+}
+
+/** Poistaa päällekkäiset ehdokkaat (paremman säilyttäen). */
+function dedupe(cs: FoundCircle[]): FoundCircle[] {
+  const out: FoundCircle[] = [];
+  for (const c of cs) if (!out.some((o) => Math.hypot(o.pos[0] - c.pos[0], o.pos[1] - c.pos[1]) < Math.max(o.r, c.r))) out.push(c);
+  return out;
 }
