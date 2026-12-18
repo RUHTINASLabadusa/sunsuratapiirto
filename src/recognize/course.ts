@@ -448,3 +448,153 @@ export function rebuildFromTracksWithForkings(nodes: CourseNode[], tracks: GpsTr
   main.push(finish);
   return { main, forks, unusedLegs: [], addedLegs: [], warnings };
 }
+
+/**
+ * Viestin osuuden rata GPS-reiteistä ja joukkueiden hajontakoodeista, kun GPS-sivu ei kerro hajontakohtia
+ * (FORKINGS puuttuu esim. Jukolasta 2024 ja vanhemmista). Hajontarasti tunnistetaan siitä, että yhden
+ * hajontakohdan yhden kirjaimen juoksijat kulkevat sen kautta selvästi lähempää kuin muut. Kirjaimet voivat
+ * sattumalta kulkea pareittain (esim. kaikilla H-joukkueilla myös L), joten hajontakohta valitaan ehdokkaista
+ * radan järjestyksessä: hajontakohdat ovat koodissa samassa järjestyksessä kuin radalla. Yhteisiä ovat rastit,
+ * joiden kautta lähes kaikki kulkevat; muut ympyrät (esim. toisten osuuksien rastit) jäävät radan ulkopuolelle.
+ */
+export function rebuildFromTracksWithoutForkings(nodes: CourseNode[], tracks: GpsTrack[], radius: number): RebuiltCourse | null {
+  const withCode = tracks.filter((t) => t.pts.length >= 30 && t.forking);
+  if (withCode.length < 4) return null;
+  const nf = withCode[0].forking!.length;
+  const usable = withCode.filter((t) => t.forking!.length === nf);
+  if (nf === 0 || usable.length < 4) return null;
+  const start = nodes.findIndex((n) => n.kind === 'start');
+  const finish = nodes.findIndex((n) => n.kind === 'finish');
+  if (start < 0 || finish < 0) return null;
+  const letters = Array.from({ length: nf }, (_, f) => [...new Set(usable.map((t) => t.forking![f]))].sort());
+  // Ohitusaika suhteessa juoksijan maaliaikaan: juoksijoiden vauhtierot eivät sekoita rastien järjestystä.
+  const total = usable.map((t) => {
+    let d = Infinity, time = t.pts[t.pts.length - 3];
+    for (let k = 0; k + 2 < t.pts.length; k += 3) {
+      const dd = Math.hypot(t.pts[k + 1] - nodes[finish].pos[0], t.pts[k + 2] - nodes[finish].pos[1]);
+      if (dd < d) {
+        d = dd;
+        time = t.pts[k];
+      }
+    }
+    return Math.max(1, time);
+  });
+  const near = nodes.map((n) =>
+    usable.map((t, ti) => {
+      let d = Infinity, time = 0;
+      for (let k = 0; k + 2 < t.pts.length; k += 3) {
+        const dd = Math.hypot(t.pts[k + 1] - n.pos[0], t.pts[k + 2] - n.pos[1]);
+        if (dd < d) {
+          d = dd;
+          time = t.pts[k];
+        }
+      }
+      return { d, time: time / total[ti] };
+    }),
+  );
+  type Opt = { f: number; L: string; sc: number };
+  type Item = { i: number; time: number; opts: Opt[] | null };
+  const items: Item[] = [];
+  // Hajontarasti: yhden kirjaimen juoksijat kulkevat sen kautta (70 % säteen sisällä) ja selvästi lähempää
+  // kuin muut (keskietäisyyksien ero, katkaistu 3 säteeseen). Yhteinen rasti: kaikki kulkevat läheltä eikä
+  // mikään kirjain erotu. Ohi kulkeminen on tavallista, joten pelkkä läheisyys ei riitä hajontarastiin.
+  const q = (xs: number[], p: number) => {
+    const v = [...xs].sort((x, y) => x - y);
+    return v[Math.min(v.length - 1, Math.floor(p * v.length))];
+  };
+  const mean = (xs: number[]) => xs.reduce((x, y) => x + Math.min(y, 3), 0) / xs.length;
+  nodes.forEach((n, i) => {
+    if (n.kind !== 'control') return;
+    const ds = near[i].map((v) => v.d / radius);
+    const allK = usable.map((_, k) => k);
+    const timeOf = (ks: number[]) => median(ks.filter((k) => ds[k] <= 1).map((k) => near[i][k].time));
+    const opts: Opt[] = [];
+    for (let f = 0; f < nf; f++) {
+      if (letters[f].length < 2) continue;
+      for (const L of letters[f]) {
+        const a = allK.filter((k) => usable[k].forking![f] === L).map((k) => ds[k]);
+        const b = allK.filter((k) => usable[k].forking![f] !== L).map((k) => ds[k]);
+        if (!a.length || !b.length) continue;
+        const sep = mean(b) - mean(a);
+        if (sep >= 0.4 && q(a, 0.7) <= 0.6) opts.push({ f, L, sc: sep });
+      }
+    }
+    if (opts.length && Math.max(...opts.map((o) => o.sc)) >= 0.5) {
+      const o = [...opts].sort((x, y) => y.sc - x.sc)[0];
+      items.push({ i, time: timeOf(allK.filter((k) => usable[k].forking![o.f] === o.L)), opts });
+      return;
+    }
+    if (q(ds, 0.7) <= 1) items.push({ i, time: timeOf(allK), opts: null });
+  });
+  items.sort((a, b) => a.time - b.time);
+
+  // Hajontakohta valitaan radan järjestyksessä. Kohta sulkeutuu, kun sen jälkeen on tullut kaksi yhteistä
+  // rastia; yksittäinen yhteinen rasti voi ajoittua haarojen väliin, koska haarojen juoksuajat vaihtelevat.
+  const assigned = new Map<number, Item[]>();
+  const lastSeen = new Map<number, number>();
+  let commonsSeen = 0;
+  let cur = 0;
+  const commons: Item[] = [];
+  for (const it of items) {
+    if (!it.opts) {
+      commons.push(it);
+      commonsSeen++;
+      continue;
+    }
+    // Kohta on valmis, kun yhteinen rasti on tullut ja kaikilla kirjaimilla on yhtä monta rastia.
+    const complete = (f: number) => {
+      const its = assigned.get(f) ?? [];
+      const c = letters[f].map((L) => its.filter((x) => x.opts![0].L === L).length);
+      return c[0] > 0 && c.every((x) => x === c[0]);
+    };
+    const isOpen = (f: number) => commonsSeen - lastSeen.get(f)! < 2 && !(commonsSeen > lastSeen.get(f)! && complete(f));
+    const fs = [...new Set(it.opts.map((o) => o.f))]
+      .filter((f) => !lastSeen.has(f) || isOpen(f))
+      .filter((f) => assigned.has(f) || f >= cur)
+      .sort((x, y) => x - y);
+    if (!fs.length) continue;
+    const f = fs.find((x) => assigned.has(x)) ?? fs[0];
+    const o = it.opts.filter((x) => x.f === f).sort((x, y) => y.sc - x.sc)[0];
+    assigned.set(f, [...(assigned.get(f) ?? []), { ...it, opts: [o] }]);
+    lastSeen.set(f, commonsSeen);
+    cur = Math.max(cur, f);
+  }
+  // Hajontakohta lohkona haarojen ohitusaikojen mediaanin kohdalle yhteisten rastien väliin.
+  type Block = { time: number; common?: number; fork?: number };
+  const blocks: Block[] = commons.map((c) => ({ time: c.time, common: c.i }));
+  for (const [f, its] of assigned) blocks.push({ time: median(its.map((x) => x.time)), fork: f });
+  blocks.sort((x, y) => x.time - y.time);
+  const main = [start];
+  const forks: RebuiltFork[] = [];
+  const warnings: string[] = ['GPS-sivulla ei ollut hajontakohtia, joten ne pääteltiin reiteistä ja joukkueiden hajontakoodeista. Tarkista hajonnat.'];
+  let pending: RebuiltFork | null = null;
+  for (const bl of blocks) {
+    if (bl.common != null) {
+      if (pending) {
+        pending.to = bl.common;
+        forks.push(pending);
+        pending = null;
+      }
+      main.push(bl.common);
+      continue;
+    }
+    const f = bl.fork!;
+    const ls = letters[f];
+    const its = assigned.get(f)!;
+    const branches = ls.map((L) => its.filter((x) => x.opts![0].L === L).sort((x, y) => x.time - y.time).map((x) => x.i));
+    const sizes = new Set(branches.map((x) => x.length));
+    if (sizes.size > 1) warnings.push(`Hajontakohdan ${f + 1} haaroissa on eri määrä rasteja; tarkista hajonnat.`);
+    if (pending) {
+      warnings.push(`Hajontakohdat ${pending.letters!.join('')} ja ${ls.join('')} ovat peräkkäin ilman yhteistä rastia; tarkista hajonnat.`);
+      pending.to = main[main.length - 1];
+      forks.push(pending);
+    }
+    pending = { from: main[main.length - 1], to: finish, branches, letters: ls };
+  }
+  if (pending) forks.push(pending);
+  main.push(finish);
+  if (!forks.length) return null;
+  const found = new Set(forks.map((x) => letters.findIndex((ls) => ls === x.letters)));
+  for (let f = 0; f < nf; f++) if (letters[f].length >= 2 && !found.has(f)) warnings.push(`Hajontakohtaa ${f + 1} ei löytynyt GPS-reiteistä; tarkista hajonnat.`);
+  return { main, forks, unusedLegs: [], addedLegs: [], warnings };
+}

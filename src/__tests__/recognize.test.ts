@@ -225,6 +225,24 @@ describe('tunnistuksen tulos projektiin', () => {
     expect(a.text).toMatch(/GPS-reiteistä/);
   });
 
+  it('päättelee hajontakohdat GPS-reiteistä, kun GPS-sivu ei kerro niitä (vanhat kisat)', () => {
+    const p: ProjectData = {
+      ...emptyProject,
+      relay: { raceId: 'k', raceName: 'Jukola 2024', series: 'Jukola', leg: 1, forkings: null, branches: [['A', 'B']] },
+    };
+    const noForkLegs = { ...result, legs: [[0, 1], [4, 6]] as [number, number][] };
+    const a = applyRecognition(p, noForkLegs, { tracks });
+    const course = a.project.courses.find((c) => c.id === a.courseId)!;
+    expect(course.controlIds.map((id) => a.project.controls[id].pos[0])).toEqual([0, 100, 300, 500]);
+    const fork = course.forks![0];
+    expect(a.project.controls[fork.fromId].pos).toEqual([100, 0]);
+    expect(fork.branches.map((b) => [b.letter, ...b.controlIds.map((id) => a.project.controls[id].pos[1])])).toEqual([
+      ['A', 50],
+      ['B', -50],
+    ]);
+    expect(a.warnings).toEqual([expect.stringMatching(/pääteltiin reiteistä/)]);
+  });
+
   it('valitsee lähdön ehdokkaista GPS-reittien avulla, kun kolmio ei löytynyt varmana', () => {
     const p: ProjectData = {
       ...emptyProject,
@@ -249,13 +267,15 @@ describe('tunnistuksen tulos projektiin', () => {
     expect(course.forks![0].branches.map((b) => b.letter)).toEqual(['A', 'B']);
   });
 
-  it('palaa kartan viivoihin, jos reitit eivät sovi hajontatietoon', () => {
+  it('päättelee hajontakohdat reiteistä, jos reitit eivät sovi GPS-sivun hajontatietoon', () => {
     const p: ProjectData = {
       ...emptyProject,
       relay: { raceId: 'k', raceName: 'Jukola 2026', series: 'Jukola', leg: 1, forkings: [[2], [3]], branches: null },
     };
     const a = applyRecognition(p, result, { tracks });
-    expect(a.warnings.join(' ')).toMatch(/GPS-reiteistä ei saatu/);
+    const w = a.warnings.join(' ');
+    expect(w).toMatch(/pääteltiin reiteistä/);
+    expect(w).toMatch(/poikkeavat GPS-sivun tiedosta/);
     expect(a.project.courses.find((c) => c.id === a.courseId)!.forks).toHaveLength(1);
   });
 

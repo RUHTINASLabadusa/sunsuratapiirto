@@ -1,7 +1,7 @@
 import type { Point } from '../geo/affine';
 import type { Fork } from '../model/forks';
 import { DEFAULT_LEG_GAP_MM, IOF_PURPLE, newId, type Control, type Course, type ProjectData } from '../model/project';
-import { compareForkings, forkingsOf, rebuildCourse, rebuildFromTracksWithForkings, type GpsTrack, type RebuiltCourse } from './course';
+import { compareForkings, forkingsOf, rebuildCourse, rebuildFromTracksWithForkings, rebuildFromTracksWithoutForkings, type GpsTrack, type RebuiltCourse } from './course';
 import type { FoundCircle, OverprintResult } from './overprint';
 
 export interface RecognitionApplied {
@@ -16,13 +16,20 @@ export interface RecognitionApplied {
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /**
- * Viestin osuuden rata juoksijoiden GPS-reiteistä, kun ne ja GPS-sivun hajontakohdat ovat tiedossa.
- * Hyväksymissäde suhteessa rastiympyrään kokeillaan muutamalla arvolla (GPS-tarkkuus vaihtelee).
+ * Viestin osuuden rata juoksijoiden GPS-reiteistä. GPS-sivun hajontakohtia käytetään, jos ne ovat tiedossa
+ * ja rata kokoutuu niillä; muuten hajontakohdat päätellään reiteistä ja joukkueiden hajontakoodeista. Hyväksymissäde suhteessa rastiympyrään kokeillaan muutamalla arvolla (GPS-tarkkuus vaihtelee).
  */
 function courseFromTracks(r: OverprintResult, tracks: GpsTrack[] | null, forkings: number[][] | null): RebuiltCourse | null {
-  if (!tracks?.length || !forkings?.length) return null;
-  for (const k of [0.7, 1, 0.5, 1.5]) {
-    const c = rebuildFromTracksWithForkings(r.nodes, tracks, r.radius * k, forkings);
+  if (!tracks?.length) return null;
+  const ks = [0.7, 1, 0.5, 1.5];
+  if (forkings?.length)
+    for (const k of ks) {
+      const c = rebuildFromTracksWithForkings(r.nodes, tracks, r.radius * k, forkings);
+      if (c) return c;
+    }
+  // Vanhoista kisoista GPS-sivu ei kerro hajontakohtia; ne päätellään reiteistä ja hajontakoodeista.
+  for (const k of ks) {
+    const c = rebuildFromTracksWithoutForkings(r.nodes, tracks, r.radius * k);
     if (c) return c;
   }
   return null;
