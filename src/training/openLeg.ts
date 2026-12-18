@@ -1,3 +1,4 @@
+import { expandForkings } from '../recognize/course';
 import { emptyProject } from '../model/project';
 import type { OpenedProject } from '../project/file';
 import type { TrainingLeg, TrainingRace } from './library';
@@ -31,7 +32,7 @@ export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): O
         series: leg.series,
         leg: leg.leg,
         eventId: leg.eventId,
-        forkings: leg.forkings,
+        forkings: expandForkings(leg.forkings),
         branches: leg.branches,
       },
     },

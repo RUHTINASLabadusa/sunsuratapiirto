@@ -1,3 +1,4 @@
+import { expandForkings } from '../recognize/course';
 import { parseWorldFile } from '../geo/worldfile';
 import { parseCalibrationJson } from '../geo/calibrationJson';
 import { guessCrs } from '../geo/crs';
@@ -136,7 +137,7 @@ export async function readRaceFolder(files: File[], measure?: (f: File) => Promi
       width,
       height,
       georef,
-      forkings: isNumList(j.forkings) ? j.forkings : null,
+      forkings: isNumList(j.forkings) ? expandForkings(j.forkings) : null,
       branches: isStrList(j.branches) ? j.branches : null,
       ...(legTracks.length ? { tracks: legTracks.length } : {}),
     });

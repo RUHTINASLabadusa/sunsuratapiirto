@@ -598,3 +598,12 @@ export function rebuildFromTracksWithoutForkings(nodes: CourseNode[], tracks: Gp
   for (let f = 0; f < nf; f++) if (letters[f].length >= 2 && !found.has(f)) warnings.push(`Hajontakohtaa ${f + 1} ei löytynyt GPS-reiteistä; tarkista hajonnat.`);
   return { main, forks, unusedLegs: [], addedLegs: [], warnings };
 }
+
+/**
+ * GPS-sivun FORKINGS-väli rastinumeroiksi: "12-14" tallentuu päätepisteinä [12, 14], mutta tarkoittaa
+ * rasteja 12, 13 ja 14.
+ */
+export function expandForkings(f: number[][] | null): number[][] | null {
+  if (!f) return null;
+  return f.map((r) => (r.length === 2 && r[1] > r[0] + 1 ? Array.from({ length: r[1] - r[0] + 1 }, (_, k) => r[0] + k) : r));
+}

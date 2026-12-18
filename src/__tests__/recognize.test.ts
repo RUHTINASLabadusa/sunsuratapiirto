@@ -2,7 +2,7 @@
 import type { Point } from '../geo/affine';
 import { isPurple, isPurpleOnWater, recognizeOverprint } from '../recognize/overprint';
 import { canvas } from './overprintCanvas';
-import { compareForkings, eulerPath, forkingsOf, rebuildCourse, type CourseNode } from '../recognize/course';
+import { compareForkings, eulerPath, expandForkings, forkingsOf, rebuildCourse, type CourseNode } from '../recognize/course';
 import { applyRecognition } from '../recognize/apply';
 import { scaleResult } from '../recognize/scale';
 import { emptyProject, type ProjectData } from '../model/project';
@@ -285,5 +285,11 @@ describe('tunnistuksen tulos projektiin', () => {
       relay: { raceId: 'k', raceName: 'Jukola 2026', series: 'Jukola', leg: 1, forkings: [[3]], branches: null },
     };
     expect(applyRecognition(p, result).warnings.join(' ')).toMatch(/GPS-sivun/);
+  });
+});
+
+describe('GPS-sivun hajontakohdat', () => {
+  it('laajentaa välin 12-14 kolmeksi rastiksi', () => {
+    expect(expandForkings([[2, 3], [12, 14], [19]])).toEqual([[2, 3], [12, 13, 14], [19]]);
   });
 });
