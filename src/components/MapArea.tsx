@@ -2,7 +2,7 @@ import { RouteLegend } from './RouteLegend';
 import { CourseDiagram } from './CourseDiagram';
 import { PresentationHud } from './PresentationHud';
 import { ExportFrame } from './ExportFrame';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { AppState, Action } from '../state/store';
 import { ZOOM_MAX, ZOOM_MIN } from '../state/store';
 import { angleFrom, dragRotation, wheelRotation } from '../state/rotate';
@@ -14,12 +14,14 @@ interface Props {
   dispatch: (a: Action) => void;
   onOpen?: () => void;
   onRestore?: () => void;
+  /** Kartan päälle näytettävä lisäsisältö (esim. opetuskisan tarkistus). */
+  overlay?: ReactNode;
 }
 
 const SHEET_W = 1000;
 const SHEET_H = 720;
 
-export function MapArea({ state, dispatch, onOpen, onRestore }: Props) {
+export function MapArea({ state, dispatch, onOpen, onRestore, overlay }: Props) {
   const pct = Math.round(state.zoom * 100);
   const areaRef = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; cx: number; cy: number; startAngle: number; startRotation: number } | null>(null);
@@ -35,7 +37,7 @@ export function MapArea({ state, dispatch, onOpen, onRestore }: Props) {
     const el = areaRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
+      if ((e.target as HTMLElement).closest('.floating-bar, .empty-card, .review-card')) return;
       // Esitystilassa rulla vain zoomaa (OpenLayers); kierto tulee rastivälistä.
       if (presentingRef.current) {
         if (e.ctrlKey || e.altKey) e.preventDefault();
@@ -64,7 +66,7 @@ export function MapArea({ state, dispatch, onOpen, onRestore }: Props) {
   // Alt+raahaus tyhjästä kohdasta kiertää karttaa keskipisteen ympäri.
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (!e.altKey || e.button !== 0 || presentingRef.current) return;
-    if ((e.target as HTMLElement).closest('.floating-bar, .empty-card')) return;
+    if ((e.target as HTMLElement).closest('.floating-bar, .empty-card, .review-card')) return;
     const r = e.currentTarget.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -113,6 +115,7 @@ export function MapArea({ state, dispatch, onOpen, onRestore }: Props) {
           )}
           {presenting && <PresentationHud state={state} dispatch={dispatch} />}
           {showDiagram && <CourseDiagram state={state} dispatch={dispatch} />}
+          {!presenting && !state.exportOpen && overlay}
         </>
       ) : (
         <>

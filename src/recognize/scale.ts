@@ -21,5 +21,7 @@ export function scaleResult(r: OverprintResult, k: number): OverprintResult {
     finish: r.finish && c(r.finish),
     nodes: r.nodes.map((n) => ({ ...n, pos: p(n.pos) })),
     forbidden: r.forbidden.map((poly) => poly.map(p)),
+    startAlternatives: r.startAlternatives?.map(c),
+    finishAlternatives: r.finishAlternatives?.map(c),
   };
 }

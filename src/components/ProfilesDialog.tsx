@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   addProfile,
   addRace,
+  canApprove,
   findSameRace,
   profileRaces,
   removeProfile,
   removeRace,
   renameProfile,
   setRaceInProfile,
+  setRaceStatus,
   suggestedProfiles,
   type Library,
   type TrainingLeg,
@@ -213,8 +215,8 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
                 <div className="status-box">Luetaan kirjastoa…</div>
               ) : races.length === 0 ? (
                 <p className="empty-text">
-                  Profiilissa ei vielä ole kisoja. Lataa kisa latausskillillä (esim. ”lataa Jukolan 2026 radat”) ja tuo sen kansio tästä. Kisa tulee luonnoksena, ja
-                  tulkinta tarkistetaan myöhemmässä vaiheessa ennen kuin se vaikuttaa profiiliin.
+                  Profiilissa ei vielä ole kisoja. Lataa kisa latausskillillä (esim. ”lataa Jukolan 2026 radat”) ja tuo sen kansio tästä. Kisa tulee luonnoksena:
+                  avaa sen osuudet, tarkista rata ja hyväksy kisa, jotta se vaikuttaa profiiliin.
                 </p>
               ) : (
                 <ul className="race-list" data-testid="race-list">
@@ -222,7 +224,15 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
                     <li key={race.id} className="race-card">
                       <div className="race-head">
                         <span className="grow strong">{race.name}</span>
+                        <span className="muted-2 small">
+                          {race.legs.filter((l) => l.review).length}/{race.legs.length} tarkistettu
+                        </span>
                         <span className={`badge ${race.status === 'hyvaksytty' ? 'badge-map' : 'badge-skip'}`}>{race.status === 'hyvaksytty' ? 'Hyväksytty' : 'Luonnos'}</span>
+                        {race.status !== 'hyvaksytty' && canApprove(race) && (
+                          <button className="chip-btn" onClick={() => void onChange(setRaceStatus(library, race.id, 'hyvaksytty'))}>
+                            Hyväksy kisa
+                          </button>
+                        )}
                         <button
                           className="chip-btn"
                           title="Irrota kisa tästä profiilista"
@@ -239,11 +249,13 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
                         {legs.map((l) => (
                           <button
                             key={l.id}
-                            className="leg-chip"
+                            className={`leg-chip ${l.review ? 'is-reviewed' : ''}`}
                             onClick={() => onOpenLeg(race, l)}
                             title={`Avaa ${l.series} ${l.leg}. osuuden kartta${l.forkings ? `\nHajontakohdat: ${forkingsText(l.forkings)}` : ''}${l.georef ? '' : '\nEi kohdistusta'}`}
                           >
+                            {l.review && <span className="leg-check" aria-label="Tarkistettu">✓ </span>}
                             {l.series} {l.leg}.
+                            {l.group && <span className="muted-2"> · ryhmä {l.group}</span>}
                             {l.forkings && <span className="muted-2"> · {l.forkings.length === 1 ? '1 hajonta' : `${l.forkings.length} hajontaa`}</span>}
                           </button>
                         ))}
@@ -261,7 +273,7 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
 
         {pending ? (
           <div className="dialog-foot">
-            <span className="grow muted-2 small">{pending.status === 'ok' ? 'Kisa lisätään luonnoksena. Radat ja maastokohteet tunnistetaan ja tarkistetaan myöhemmissä vaiheissa.' : ''}</span>
+            <span className="grow muted-2 small">{pending.status === 'ok' ? 'Kisa lisätään luonnoksena. Avaa sen jälkeen osuudet, tarkista radat ja hyväksy kisa.' : ''}</span>
             <button className="btn-outline lg" onClick={() => setPending(null)}>{pending.status === 'ok' ? 'Peruuta' : 'Takaisin'}</button>
             {pending.status === 'ok' && (
               <button className="btn-accent lg" disabled={pending.profileIds.length === 0} onClick={() => void confirmImport()}>

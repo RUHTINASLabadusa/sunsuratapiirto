@@ -1,8 +1,8 @@
 import type { Point } from '../geo/affine';
 import type { Fork } from '../model/forks';
 import { DEFAULT_LEG_GAP_MM, IOF_PURPLE, newId, type Control, type Course, type ProjectData } from '../model/project';
-import { compareForkings, forkingsOf, rebuildCourse, rebuildFromTracksWithForkings, type GpsTrack, type RebuiltCourse } from './course';
-import type { OverprintResult } from './overprint';
+import { compareForkings, forkingsOf, rebuildCourse, rebuildFromTracksWithForkings, rebuildFromTracksWithoutForkings, type GpsTrack, type RebuiltCourse } from './course';
+import type { FoundCircle, OverprintResult } from './overprint';
 
 export interface RecognitionApplied {
   project: ProjectData;
@@ -16,16 +16,85 @@ export interface RecognitionApplied {
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /**
- * Viestin osuuden rata juoksijoiden GPS-reiteistä, kun ne ja GPS-sivun hajontakohdat ovat tiedossa.
- * Hyväksymissäde suhteessa rastiympyrään kokeillaan muutamalla arvolla (GPS-tarkkuus vaihtelee).
+ * Viestin osuuden rata juoksijoiden GPS-reiteistä. GPS-sivun hajontakohtia käytetään, jos ne ovat tiedossa
+ * ja rata kokoutuu niillä; muuten hajontakohdat päätellään reiteistä ja joukkueiden hajontakoodeista. Hyväksymissäde suhteessa rastiympyrään kokeillaan muutamalla arvolla (GPS-tarkkuus vaihtelee).
  */
 function courseFromTracks(r: OverprintResult, tracks: GpsTrack[] | null, forkings: number[][] | null): RebuiltCourse | null {
-  if (!tracks?.length || !forkings?.length) return null;
-  for (const k of [0.7, 1, 0.5, 1.5]) {
-    const c = rebuildFromTracksWithForkings(r.nodes, tracks, r.radius * k, forkings);
+  if (!tracks?.length) return null;
+  const ks = [0.7, 1, 0.5, 1.5];
+  if (forkings?.length)
+    for (const k of ks) {
+      const c = rebuildFromTracksWithForkings(r.nodes, tracks, r.radius * k, forkings);
+      if (c) return c;
+    }
+  // Vanhoista kisoista GPS-sivu ei kerro hajontakohtia; ne päätellään reiteistä ja hajontakoodeista.
+  for (const k of ks) {
+    const c = rebuildFromTracksWithoutForkings(r.nodes, tracks, r.radius * k);
     if (c) return c;
   }
   return null;
+}
+
+/** Ohitusajan mediaani ja niiden reittien osuus, jotka kulkevat kohteen kautta (säteen sisältä). */
+function passes(pos: Point, tracks: GpsTrack[], radius: number): { frac: number; time: number } {
+  const times: number[] = [];
+  for (const t of tracks) {
+    let d = Infinity, time = 0;
+    for (let k = 0; k + 2 < t.pts.length; k += 3) {
+      const dd = Math.hypot(t.pts[k + 1] - pos[0], t.pts[k + 2] - pos[1]);
+      if (dd < d) {
+        d = dd;
+        time = t.pts[k];
+      }
+    }
+    if (d <= radius) times.push(time);
+  }
+  times.sort((a, b) => a - b);
+  return { frac: tracks.length ? times.length / tracks.length : 0, time: times.length ? times[Math.floor(times.length / 2)] : NaN };
+}
+
+/**
+ * Valitsee lähdön ja maalin ehdokkaista GPS-reittien avulla: lähdön kautta valtaosa juoksijoista kulkee
+ * ensimmäisenä, maalin kautta viimeisenä. Palauttaa tuloksen, jossa kohteet ja rastivälit on päivitetty.
+ */
+export function chooseEndpoints(r: OverprintResult, tracks: GpsTrack[]): OverprintResult {
+  const usable = tracks.filter((t) => t.pts.length >= 30);
+  if (usable.length < 2) return r;
+  const pick = (cands: FoundCircle[], last: boolean) => {
+    let best: FoundCircle | null = null, bestT = 0;
+    for (const c of cands) {
+      const { frac, time } = passes(c.pos, usable, Math.max(c.r, r.radius));
+      if (frac < 0.6 || Number.isNaN(time)) continue;
+      if (!best || (last ? time > bestT : time < bestT)) {
+        best = c;
+        bestT = time;
+      }
+    }
+    return best;
+  };
+  const uniq = (cs: (FoundCircle | null | undefined)[]) => cs.filter((c): c is FoundCircle => !!c).filter((c, i, a) => a.findIndex((o) => Math.hypot(o.pos[0] - c.pos[0], o.pos[1] - c.pos[1]) < 1) === i);
+  const start = pick(uniq([r.start, ...(r.startAlternatives ?? [])]), false) ?? r.start;
+  const finish = pick(uniq([r.finish, ...(r.finishAlternatives ?? [])]), true) ?? r.finish;
+  if (start === r.start && finish === r.finish) return r;
+  // Kohteet uudelleen: lähtö, rastit (paitsi lähdön tai maalin kohdalla olevat) ja maali. Rastivälit siirretään uusiin indekseihin.
+  const keep = r.nodes.map((n, i) => ({ n, i })).filter(({ n }) => n.kind === 'control').filter(({ n }) => ![start, finish].some((e) => e && Math.hypot(n.pos[0] - e.pos[0], n.pos[1] - e.pos[1]) < e.r * 0.8));
+  const nodes: OverprintResult['nodes'] = [];
+  const map = new Map<number, number>();
+  if (start) nodes.push({ pos: start.pos, kind: 'start' });
+  const oldStart = r.nodes.findIndex((n) => n.kind === 'start');
+  const oldFinish = r.nodes.findIndex((n) => n.kind === 'finish');
+  if (start && start === r.start && oldStart >= 0) map.set(oldStart, 0);
+  for (const { n, i } of keep) {
+    map.set(i, nodes.length);
+    nodes.push(n);
+  }
+  if (finish) {
+    if (finish === r.finish && oldFinish >= 0) map.set(oldFinish, nodes.length);
+    nodes.push({ pos: finish.pos, kind: 'finish' });
+  }
+  const legs = r.legs.filter(([a, b]) => map.has(a) && map.has(b)).map(([a, b]) => [map.get(a)!, map.get(b)!] as [number, number]);
+  const controls = keep.map(({ n }) => r.controls.find((c) => c.pos[0] === n.pos[0] && c.pos[1] === n.pos[1])).filter((c): c is FoundCircle => !!c);
+  return { ...r, start: start ?? null, finish: finish ?? null, nodes, legs, controls };
 }
 
 /**
@@ -35,6 +104,7 @@ function courseFromTracks(r: OverprintResult, tracks: GpsTrack[] | null, forking
  */
 export function applyRecognition(p0: ProjectData, r: OverprintResult, opts: { name?: string; tracks?: GpsTrack[] | null } = {}): RecognitionApplied {
   const relay = p0.relay;
+  if (relay && opts.tracks?.length) r = chooseEndpoints(r, opts.tracks);
   const fromTracks = relay ? courseFromTracks(r, opts.tracks ?? null, relay.forkings) : null;
   const rebuilt = fromTracks ?? rebuildCourse(r.nodes, r.legs, { forks: !!relay });
   const warnings = [...rebuilt.warnings];
