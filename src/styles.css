@@ -474,3 +474,6 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .panel-section .prop-row > .chip-btn { white-space: nowrap; }
 .terrain-dot { flex: 0 0 10px; height: 10px; border-radius: 5px; }
 .terrain-selected { display: flex; flex-direction: column; gap: 4px; }
+.ai-section { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border-2); border-radius: 8px; }
+.ai-key { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-key .text-input { flex: 1; }

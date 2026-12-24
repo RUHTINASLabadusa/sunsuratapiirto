@@ -18,6 +18,8 @@ export interface Control {
   gaps?: [number, number][];
   /** Rastin kohde: ehdotus tai käyttäjän vahvistama (ks. model/terrain). */
   feature?: import('./terrain').ControlFeature;
+  /** Karttaan painettu rastinumero tai hajontakirjain, jos se on luettu kuvasta (esim. "14" tai "J"). */
+  mapNumber?: string;
 }
 
 /** Rastivälin viitoitus: koko väli, alkuosa (flagAt asti) tai loppuosa (flagAt-kohdasta). */
