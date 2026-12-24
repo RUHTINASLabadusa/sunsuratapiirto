@@ -1,5 +1,5 @@
 import { courseControlIds, mapIssueOf, type Course, type ProjectData, type RelayInfo } from '../model/project';
-import { courseGraph, forksOf } from '../model/forks';
+import { controlLabels, courseGraph, forksOf } from '../model/forks';
 import { forkingsText } from './openLeg';
 
 /**
@@ -21,6 +21,25 @@ export function courseForkings(p: ProjectData, course: Course): number[][] {
     if (nums.length) out.push(nums.sort((a, b) => a - b));
   }
   return out.sort((a, b) => a[0] - b[0]);
+}
+
+/** Numerot verrataan, jos numero on painettu. Pelkkä kirjain täsmää, kun haara on sama. */
+export function sameNumber(label: string, printed: string): boolean {
+  const n = parseInt(printed, 10);
+  if (!Number.isNaN(n)) return parseInt(label, 10) === n;
+  return [...printed].some((ch) => label.replace(/\d/g, '').includes(ch));
+}
+
+/** Rastit, joiden karttaan painettu numero ei vastaa järjestystä radalla. Hajontarastilla voi olla pelkkä kirjain. */
+export function numberMismatches(p: ProjectData, course: Course): { id: string; label: string; map: string }[] {
+  const g = courseGraph(p, course, 'order');
+  return courseControlIds(course).flatMap((id) => {
+    const c = p.controls[id];
+    if (c?.kind !== 'control' || !c.mapNumber) return [];
+    const label = controlLabels(p, g, id);
+    // Sama rasti voi olla radalla useasti, jolloin yhden numeron osuma riittää.
+    return label.split('/').some((l) => sameNumber(l, c.mapNumber!)) ? [] : [{ id, label, map: c.mapNumber }];
+  });
 }
 
 const fmt = (f: number[][]) => forkingsText(f) || 'ei hajontoja';
@@ -66,6 +85,16 @@ export function reviewChecks(p: ProjectData, course: Course | null | undefined, 
         ? { id: 'features', level: 'warn', text: `${open}/${ids.length} rastin kohde on vahvistamatta.` }
         : { id: 'features', level: 'ok', text: 'Kaikkien rastien kohteet on vahvistettu' },
     );
+
+  const read = ids.filter((id) => p.controls[id].mapNumber);
+  if (read.length) {
+    const wrong = numberMismatches(p, course);
+    checks.push(
+      wrong.length
+        ? { id: 'numbers', level: 'warn', text: `Kartan rastinumero poikkeaa radasta: ${wrong.slice(0, 6).map((w) => `${w.label} (kartalla ${w.map})`).join(', ')}${wrong.length > 6 ? ` ja ${wrong.length - 6} muuta` : ''}.` }
+        : { id: 'numbers', level: 'ok', text: `Kartan rastinumerot täsmäävät rataan (luettu ${read.length}/${ids.length})` },
+    );
+  }
 
   const onCourse = new Set(p.courses.flatMap(courseControlIds));
   const loose = Object.values(p.controls).filter((c) => !onCourse.has(c.id)).length;

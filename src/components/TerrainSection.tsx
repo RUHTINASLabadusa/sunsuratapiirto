@@ -4,6 +4,7 @@ import { formatNumber } from '../format';
 import { SURE, TERRAIN_GROUPS, removeTerrain, terrainColor, terrainType, updateTerrain, type TerrainGroup } from '../model/terrain';
 import { TerrainTypeSelect } from './TerrainTypeSelect';
 import { Toggle } from './Toggle';
+import { AiSection } from './AiSection';
 
 const SOURCE = { paikallinen: 'tunnistettu kuvasta', tekoaly: 'tekoälyn tunnistama', kasin: 'merkitty käsin' } as const;
 
@@ -35,6 +36,7 @@ export function TerrainSection({ state, dispatch }: { state: AppState; dispatch:
       {features.length === 0 && (
         <span className="muted small">Lukee kartalta kumpareet, kivet, jyrkänteet, suot ja muut kohteet ja ehdottaa kohteen valitun radan rasteille.</span>
       )}
+      <AiSection state={state} dispatch={dispatch} />
       <Toggle label="Näytä kartalla" checked={show} onChange={() => view({ show: !show })} />
       {show && features.length > 0 && (
         <div className="terrain-groups">

@@ -66,6 +66,8 @@ export interface AppState {
   terrainView: { show: boolean; hidden: TerrainGroup[]; type: TerrainType };
   /** Maastokohteiden tunnistus on käynnissä. */
   terrainBusy: boolean;
+  /** Tekoälytunnistuksen eteneminen pyyntöinä (null = ei käynnissä). */
+  aiProgress: { done: number; total: number } | null;
   /** Pyyntö keskittää kartta pisteeseen (kuvapikseleinä); n kasvaa joka pyynnöllä. */
   focus: { pos: Point; n: number } | null;
   /** Keskeneräinen reitinvalinta (R-työkalu). */
@@ -114,6 +116,7 @@ export const initialState: AppState = {
   diagramHeight: 230,
   terrainView: { show: false, hidden: [], type: 'kivi' },
   terrainBusy: false,
+  aiProgress: null,
   focus: null,
   routeDraft: null,
   curveDraft: null,
@@ -165,6 +168,7 @@ export type Action =
   | { type: 'setDiagramHeight'; height: number }
   | { type: 'setTerrainView'; patch: Partial<AppState['terrainView']> }
   | { type: 'setTerrainBusy'; busy: boolean }
+  | { type: 'setAiProgress'; progress: AppState['aiProgress'] }
   /** Taustatyön tulos sen hetkiseen projektiin. Ohitetaan, jos kartta on vaihtunut työn aikana. */
   | { type: 'applyToMap'; url: string; apply: (p: ProjectData) => ProjectData }
   | { type: 'focus'; pos: Point }
@@ -318,6 +322,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, terrainView: { ...state.terrainView, ...action.patch } };
     case 'setTerrainBusy':
       return { ...state, terrainBusy: action.busy };
+    case 'setAiProgress':
+      return { ...state, aiProgress: action.progress };
     case 'applyToMap':
       return state.map?.url === action.url ? reducer(state, { type: 'edit', project: action.apply(state.project) }) : state;
     case 'focus':
@@ -354,6 +360,8 @@ export function reducer(state: AppState, action: Action): AppState {
         exportOpts: state.exportOpts,
         diagramHeight: state.diagramHeight,
         terrainView: state.terrainView,
+        terrainBusy: state.terrainBusy,
+        aiProgress: state.aiProgress,
         projectName: o.projectName,
         map: o.map,
         project: o.project,

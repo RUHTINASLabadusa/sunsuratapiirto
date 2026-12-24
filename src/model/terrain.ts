@@ -116,10 +116,17 @@ export function removeTerrain(p: ProjectData, id: string): ProjectData {
   return { ...p, terrain: (p.terrain ?? []).filter((f) => f.id !== id) };
 }
 
-/** Uusi tunnistus korvaa aiemmin tunnistetut kohteet, mutta käsin merkityt säilyvät. */
-export function mergeTerrain(old: TerrainFeature[] | undefined, found: TerrainFeature[], tolPx: number): TerrainFeature[] {
-  const manual = (old ?? []).filter((f) => f.source === 'kasin');
-  return [...found.filter((f) => !manual.some((m) => Math.hypot(m.pos[0] - f.pos[0], m.pos[1] - f.pos[1]) <= tolPx)), ...manual];
+/**
+ * Uusi tunnistus korvaa saman lähteen aiemmat kohteet (replace), mutta käsin merkityt ja toisen lähteen kohteet
+ * säilyvät. Uusi kohde jää pois, jos samassa paikassa on jo käsin merkitty tai samantyyppinen kohde.
+ */
+export function mergeTerrain(old: TerrainFeature[] | undefined, found: TerrainFeature[], tolPx: number, source: TerrainSource = 'paikallinen', replace = true): TerrainFeature[] {
+  const kept = (old ?? []).filter((f) => !replace || f.source !== source);
+  // Vain näihin tyyppeihin tai käsin merkittyihin voi osua, joten vertailu pysyy nopeana.
+  const types = new Set(found.map((f) => f.type));
+  const near = kept.filter((f) => f.source === 'kasin' || types.has(f.type));
+  const taken = (f: TerrainFeature) => near.some((m) => (m.source === 'kasin' || m.type === f.type) && Math.hypot(m.pos[0] - f.pos[0], m.pos[1] - f.pos[1]) <= tolPx);
+  return [...found.filter((f) => !taken(f)), ...kept];
 }
 
 /** Asettaa rastin kohteen. null poistaa sen. */
@@ -130,15 +137,39 @@ export function setControlFeature(p: ProjectData, controlId: string, feature: Co
   return { ...p, controls: { ...p.controls, [controlId]: feature ? { ...rest, feature } : rest } };
 }
 
-/** Lisää ehdotukset rasteille, joiden kohdetta käyttäjä ei ole vielä vahvistanut. */
+/** Lisää ehdotukset rasteille, joiden kohdetta käyttäjä ei ole vielä vahvistanut eikä tekoäly tulkinnut. */
 export function applySuggestions(p: ProjectData, s: Record<string, { type: TerrainType; conf: number } | null>): ProjectData {
   let next = p;
   for (const [id, x] of Object.entries(s)) {
     const c = next.controls[id];
-    if (!c || c.feature?.ok) continue;
+    if (!c || c.feature?.ok || c.feature?.source === 'tekoaly') continue;
     next = setControlFeature(next, id, x ? { ...x, source: 'paikallinen' } : null);
   }
   return next;
+}
+
+/** Paikallinen tunnistus on varma selvistä pistemerkeistä: jos tekoäly on eri mieltä, käyttäjä ratkaisee. */
+const LOCAL_CLEAR = 0.8;
+
+/**
+ * Yhdistää tekoälyn vastaukset paikallisiin ehdotuksiin. Sama tulos vahvistaa ehdotusta, ja muuten tekoälyn
+ * tulkinta korvaa sen, paitsi selvän pistemerkin kohdalla. Vahvistettuja kohteita ei muuteta.
+ */
+export function applyAiControls(p: ProjectData, answers: Record<string, { type: TerrainType | null; conf: number; number: string | null }>): ProjectData {
+  const controls = { ...p.controls };
+  for (const [id, a] of Object.entries(answers)) {
+    const c = controls[id];
+    if (!c) continue;
+    const old = c.feature;
+    let feature = old;
+    if (a.type && !old?.ok) {
+      if (old?.type === a.type) feature = { ...old, conf: Math.max(old.conf, a.conf, 0.95 * Math.min(1, old.conf + a.conf)) };
+      else if (old?.source === 'paikallinen' && old.conf >= LOCAL_CLEAR) feature = { ...old, conf: SURE - 0.05 };
+      else feature = { type: a.type, conf: a.conf, source: 'tekoaly' };
+    }
+    controls[id] = { ...c, ...(feature ? { feature } : {}), ...(a.number ? { mapNumber: a.number } : {}) };
+  }
+  return { ...p, controls };
 }
 
 /** Vahvistaa rastien ehdotukset, joiden varmuus on vähintään minConf. */
