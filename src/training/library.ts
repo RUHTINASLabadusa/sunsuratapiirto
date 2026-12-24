@@ -1,6 +1,7 @@
 import type { Affine } from '../geo/affine';
 import type { Crs } from '../geo/crs';
 import type { Point } from '../geo/affine';
+import type { TerrainType } from '../model/terrain';
 import { courseControlIds, newId, type Control, type Course } from '../model/project';
 
 /**
@@ -45,6 +46,10 @@ export interface LegReview {
   controls: Record<string, Control>;
   course: Course;
   forbidden?: Point[][];
+  /** Maastokohteet tyypeittäin rastien lähellä (vaihe 6). Lasketaan kerran, kun profiilin tilastot avataan. */
+  nearby?: Partial<Record<TerrainType, number>>;
+  /** Rastivälien nousut metreinä korkeusmallista (avain legKey). */
+  climbs?: Record<string, number>;
 }
 
 export type RaceStatus = 'luonnos' | 'hyvaksytty';
@@ -197,6 +202,11 @@ export function clearLegReview(lib: Library, raceId: string, legId: string): Lib
 
 export function setLegGroup(lib: Library, raceId: string, legId: string, group: string | null): Library {
   return updateLeg(lib, raceId, legId, ({ group: _g, ...l }) => (group ? { ...l, group } : l));
+}
+
+/** Lisää tarkistettuun osuuteen lasketut tiedot. Kisan hyväksyntä säilyy, ja sillä välin muuttunut tulkinta ohitetaan. */
+export function setLegDerived(lib: Library, raceId: string, legId: string, reviewedAt: string, data: Pick<LegReview, 'nearby' | 'climbs'>): Library {
+  return updateLeg(lib, raceId, legId, (l) => (l.review?.reviewedAt === reviewedAt ? { ...l, review: { ...l.review, ...data } } : l));
 }
 
 /** Kisan voi hyväksyä, kun kaikki sen osuudet on tarkistettu. */
