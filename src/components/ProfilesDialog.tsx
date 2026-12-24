@@ -19,6 +19,7 @@ import { readRaceFolder, type RaceFolderResult } from '../training/raceFolder';
 import { forkingsText } from '../training/openLeg';
 import type { DirHandleLike, FileHandleLike } from '../project/driveFolder';
 import type { NewLegData } from '../training/useLibrary';
+import { ProfileStats } from './ProfileStats';
 
 interface Props {
   library: Library;
@@ -62,6 +63,7 @@ type Pending = { status: 'reading' } | { status: 'error'; message: string } | { 
 /** Profiilit ja opetuskisat (versio 3, vaihe 1): kisakansion tuonti, profiilien hallinta, osuuden avaus. */
 export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, onImportLibrary, onClose }: Props) {
   const [selected, setSelected] = useState(library.profiles[0]?.id ?? 'jukola');
+  const [tab, setTab] = useState<'races' | 'stats'>('races');
   const [pending, setPending] = useState<Pending | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -210,6 +212,12 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
                 </div>
               )}
               {profile && profile.series.length > 0 && <p className="muted-2 small profile-note">Oppii osuuksista: {profile.series.join(', ')}</p>}
+              {ready && races.length > 0 && (
+                <div className="segmented" role="group" aria-label="Näkymä">
+                  <button className={tab === 'races' ? 'is-active' : ''} aria-pressed={tab === 'races'} onClick={() => setTab('races')}>Opetuskisat</button>
+                  <button className={tab === 'stats' ? 'is-active' : ''} aria-pressed={tab === 'stats'} onClick={() => setTab('stats')}>Opitut tilastot</button>
+                </div>
+              )}
 
               {!ready ? (
                 <div className="status-box">Luetaan kirjastoa…</div>
@@ -218,6 +226,8 @@ export function ProfilesDialog({ library, ready, onChange, onOpenLeg, onExport, 
                   Profiilissa ei vielä ole kisoja. Lataa kisa latausskillillä (esim. ”lataa Jukolan 2026 radat”) ja tuo sen kansio tästä. Kisa tulee luonnoksena:
                   avaa sen osuudet, tarkista rata ja hyväksy kisa, jotta se vaikuttaa profiiliin.
                 </p>
+              ) : tab === 'stats' && profile ? (
+                <ProfileStats key={profile.id} library={library} profile={profile} onChange={onChange} />
               ) : (
                 <ul className="race-list" data-testid="race-list">
                   {races.map(({ race, legs }) => (

@@ -40,8 +40,9 @@ export function ReviewCard({ state, dispatch, library, onChange, onOpenLeg }: Pr
 
   const approve = async () => {
     if (!course) return;
-    await onChange(saveLegReview(library, race.id, leg.id, p.controls, course, p.forbidden));
+    // Kohteet ensin: profiilin tilastot lasketaan niistä heti, kun tarkistus on kirjastossa.
     if (p.terrain) await saveLegTerrain(race.id, leg.id, p.terrain);
+    await onChange(saveLegReview(library, race.id, leg.id, p.controls, course, p.forbidden));
     dispatch({ type: 'markSaved' });
     dispatch({ type: 'notify', text: `${leg.series} ${leg.leg}. osuus tarkistettu (${reviewed + (leg.review ? 0 : 1)}/${race.legs.length}).` });
   };
