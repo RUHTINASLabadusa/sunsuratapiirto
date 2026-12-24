@@ -58,6 +58,15 @@ export function reviewChecks(p: ProjectData, course: Course | null | undefined, 
       checks.push({ id: 'branches', level: 'warn', text: `Haaroja hajonnoittain ${counts.join('/') || '0'}, GPS-sivun hajontakoodeissa ${want.join('/')}.` });
   }
 
+  const ids = courseControlIds(course).filter((id) => p.controls[id]?.kind === 'control');
+  const open = ids.filter((id) => !p.controls[id].feature?.ok).length;
+  if (ids.length)
+    checks.push(
+      open
+        ? { id: 'features', level: 'warn', text: `${open}/${ids.length} rastin kohde on vahvistamatta.` }
+        : { id: 'features', level: 'ok', text: 'Kaikkien rastien kohteet on vahvistettu' },
+    );
+
   const onCourse = new Set(p.courses.flatMap(courseControlIds));
   const loose = Object.values(p.controls).filter((c) => !onCourse.has(c.id)).length;
   if (loose) checks.push({ id: 'loose', level: 'warn', text: `${loose} rastia ei ole millään radalla; ne jäävät pois tarkistetusta tulkinnasta.` });

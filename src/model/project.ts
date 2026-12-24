@@ -16,6 +16,8 @@ export interface Control {
   code: string;
   /** Ympyrän katkot [alku, loppu] asteina pohjoisesta myötäpäivään (ks. model/gaps). */
   gaps?: [number, number][];
+  /** Rastin kohde: ehdotus tai käyttäjän vahvistama (ks. model/terrain). */
+  feature?: import('./terrain').ControlFeature;
 }
 
 /** Rastivälin viitoitus: koko väli, alkuosa (flagAt asti) tai loppuosa (flagAt-kohdasta). */
@@ -79,6 +81,8 @@ export interface ProjectData {
   relay?: RelayInfo;
   /** Kielletyt alueet monikulmioina kuvapikseleinä (tunnistettu kuvasta tai piirretty). */
   forbidden?: Point[][];
+  /** Kartan maastokohteet (tunnistetut ja käsin merkityt). */
+  terrain?: import('./terrain').TerrainFeature[];
 }
 
 /** Projektin yhteys opetuskisaan: mikä kisa ja osuus kartta on, ja GPS-seurannan hajontatiedot. */

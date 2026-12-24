@@ -9,6 +9,7 @@ import { removeRoute, updateRoute } from './model/routes';
 import { removeMarkup } from './model/markups';
 import { finishCurve, finishRoute } from './state/routeDraft';
 import { removeGap } from './model/gaps';
+import { removeTerrain } from './model/terrain';
 import { actionForKey, isTypingTarget } from './state/keyboard';
 import { presentationKey } from './state/presentation';
 import { useProjectFile } from './project/useProjectFile';
@@ -27,7 +28,7 @@ import { GeorefView } from './georef/GeorefView';
 import { ProfilesDialog } from './components/ProfilesDialog';
 import { ReviewCard } from './components/ReviewCard';
 import { useLibrary } from './training/useLibrary';
-import { loadLegImage } from './training/storage';
+import { loadLegImage, loadLegTerrain } from './training/storage';
 import { legProject } from './training/openLeg';
 import type { TrainingLeg, TrainingRace } from './training/library';
 
@@ -107,6 +108,8 @@ export function App() {
           } else dispatch({ type: 'edit', project: removeRoute(st.project, sel.id), selection: null });
         } else if (sel.kind === 'track') {
           dispatch({ type: 'edit', project: removeTrack(st.project, sel.id), selection: null });
+        } else if (sel.kind === 'terrain') {
+          dispatch({ type: 'edit', project: removeTerrain(st.project, sel.id), selection: null });
         } else if (sel.kind === 'gap') {
           dispatch({ type: 'edit', project: removeGap(st.project, sel.controlId, sel.index), selection: { kind: 'control', id: sel.controlId } });
         } else if (sel.kind === 'control') {
@@ -218,8 +221,9 @@ export function App() {
       dispatch({ type: 'notify', text: 'Osuuden karttakuvaa ei löytynyt. Tuo kisa uudelleen.', error: true });
       return;
     }
+    const terrain = await loadLegTerrain(race.id, leg.id);
     setProfilesOpen(false);
-    dispatch({ type: 'loadProject', opened: legProject(race, leg, image), saved: false });
+    dispatch({ type: 'loadProject', opened: legProject(race, leg, image, terrain), saved: false });
     dispatch({ type: 'notify', text: `Avattu: ${race.name}, ${leg.series} ${leg.leg}. osuus` });
   };
 

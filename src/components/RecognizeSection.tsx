@@ -3,6 +3,7 @@ import type { Action, AppState } from '../state/store';
 import { applyRecognition } from '../recognize/apply';
 import { recognizeMap } from '../recognize/run';
 import { loadLegTracks } from '../training/storage';
+import { recognizeTerrainOf } from '../state/terrain';
 import { formatNumber } from '../format';
 
 /**
@@ -34,6 +35,8 @@ export function RecognizeSection({ state, dispatch }: { state: AppState; dispatc
       const s = formatNumber((performance.now() - t) / 1000, 0);
       dispatch({ type: 'notify', text: `${a.text} (${s} s) Tarkista tulos ja korjaa tarvittaessa.`, error: a.warnings.length > 0 });
       setWarnings(a.warnings);
+      // Rastien kohteet ehdotetaan heti perään taustalla.
+      void recognizeTerrainOf(a.project, map, dispatch);
     } catch (e) {
       dispatch({ type: 'notify', text: `Tunnistus epäonnistui: ${e instanceof Error ? e.message : String(e)}`, error: true });
     } finally {

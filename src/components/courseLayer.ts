@@ -17,7 +17,8 @@ import type { Selection } from '../state/store';
 
 /** Ominaisuudet, joilla kohde tunnistetaan klikatessa. */
 export interface HitInfo {
-  role: 'control' | 'leg' | 'bend' | 'flag' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle' | 'gap' | 'track' | 'trackHandle';
+  role: 'control' | 'leg' | 'bend' | 'flag' | 'number' | 'route' | 'vertex' | 'info' | 'markup' | 'mhandle' | 'gap' | 'track' | 'trackHandle' | 'terrain';
+  terrainId?: string;
   /** GPX-reitti; trackHandle: handle 0 = rajauksen alku, 1 = loppu. */
   trackId?: string;
   /** Ympyrän katkon järjestysnumero ja pää (handle 0 = alku, 1 = loppu). */

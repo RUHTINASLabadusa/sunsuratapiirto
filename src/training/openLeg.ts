@@ -1,10 +1,11 @@
 import { expandForkings } from '../recognize/course';
 import { emptyProject } from '../model/project';
 import type { OpenedProject } from '../project/file';
+import type { TerrainFeature } from '../model/terrain';
 import type { TrainingLeg, TrainingRace } from './library';
 
 /** Opetuskisan osuus avattavaksi projektiksi: kartta, kohdistus ja relay-tieto sekä tarkistettu rata, jos osuus on jo tarkistettu. */
-export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): OpenedProject {
+export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob, terrain?: TerrainFeature[] | null): OpenedProject {
   return {
     projectName: `${race.name} – ${leg.series} ${leg.leg}. osuus`,
     map: {
@@ -25,6 +26,7 @@ export function legProject(race: TrainingRace, leg: TrainingLeg, image: Blob): O
             ...(leg.review.forbidden ? { forbidden: structuredClone(leg.review.forbidden) } : {}),
           }
         : {}),
+      ...(terrain?.length ? { terrain } : {}),
       relay: {
         raceId: race.id,
         legId: leg.id,

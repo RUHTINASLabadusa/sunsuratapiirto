@@ -3,7 +3,9 @@ import type { Action, AppState } from '../state/store';
 import { activeCourse } from '../model/project';
 import { canApprove, clearLegReview, nextUnreviewed, saveLegReview, setLegGroup, setRaceStatus, type Library, type TrainingLeg, type TrainingRace } from '../training/library';
 import { canApproveLeg, reviewChecks } from '../training/review';
+import { saveLegTerrain } from '../training/storage';
 import { RecognizeSection } from './RecognizeSection';
+import { ControlFeatures } from './ControlFeatures';
 
 interface Props {
   state: AppState;
@@ -39,6 +41,7 @@ export function ReviewCard({ state, dispatch, library, onChange, onOpenLeg }: Pr
   const approve = async () => {
     if (!course) return;
     await onChange(saveLegReview(library, race.id, leg.id, p.controls, course, p.forbidden));
+    if (p.terrain) await saveLegTerrain(race.id, leg.id, p.terrain);
     dispatch({ type: 'markSaved' });
     dispatch({ type: 'notify', text: `${leg.series} ${leg.leg}. osuus tarkistettu (${reviewed + (leg.review ? 0 : 1)}/${race.legs.length}).` });
   };
@@ -69,6 +72,7 @@ export function ReviewCard({ state, dispatch, library, onChange, onOpenLeg }: Pr
               ))}
             </ul>
           )}
+          {course && <ControlFeatures state={state} dispatch={dispatch} />}
           <label className="prop-row">
             <span className="prop-label">Hajontaryhmä</span>
             <select

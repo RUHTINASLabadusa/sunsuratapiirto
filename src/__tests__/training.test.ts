@@ -112,12 +112,14 @@ describe('profiilikirjasto', () => {
     expect(removeRace(addRace(lib, race, ['venla']), race.id).profiles.every((p) => p.raceIds.length === 0)).toBe(true);
   });
 
-  it('.sunsuprofiili-tiedosto säilyttää kirjaston, karttakuvat ja reitit', async () => {
+  it('.sunsuprofiili-tiedosto säilyttää kirjaston, karttakuvat, reitit ja maastokohteet', async () => {
     const { race, images, tracks } = await readRaceFolder(raceFiles());
     const lib = addRace(emptyLibrary(), race, ['jukola', 'venla']);
-    const file = await buildLibraryFile(lib, async (_r, legId) => images[legId] ?? null, async (_r, legId) => tracks[legId] ?? null);
+    const terrain = [{ id: 'k1', type: 'kivi' as const, pos: [5, 6] as [number, number], conf: 0.9, source: 'paikallinen' as const }];
+    const file = await buildLibraryFile(lib, async (_r, legId) => images[legId] ?? null, async (_r, legId) => tracks[legId] ?? null, async (_r, legId) => (legId === 'jukola-1' ? terrain : null));
     const back = await readLibraryFile(file);
     expect(back.tracks).toEqual({ [`${race.id}/jukola-1`]: tracks['jukola-1'] });
+    expect(back.terrain).toEqual({ [`${race.id}/jukola-1`]: terrain });
     expect(back.library).toEqual(lib);
     expect(Object.keys(back.images).sort()).toEqual(race.legs.map((l) => `${race.id}/${l.id}`).sort());
     expect(back.images[`${race.id}/jukola-1`].type).toBe('image/png');

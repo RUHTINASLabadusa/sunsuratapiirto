@@ -462,3 +462,15 @@ kbd { font-family: inherit; font-size: 12px; padding: 2px 6px; border-radius: 5p
 .review-card .recognize { display: flex; flex-direction: column; gap: 6px; }
 .leg-chip.is-reviewed { border-color: rgba(0, 161, 77, 0.6); }
 .leg-check { color: #5fd99a; font-weight: 700; }
+.control-features { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border-2); }
+.feature-list { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow: auto; }
+.feature-row { display: flex; align-items: center; gap: 8px; }
+.feature-row .select { flex: 1; min-width: 0; }
+.feature-row.is-unsure .select { border-color: #FF6E3E; }
+.feature-label { flex: 0 0 48px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feature-ok { flex: 0 0 24px; text-align: center; color: #5fd99a; font-weight: 700; }
+.terrain-groups { display: flex; flex-direction: column; gap: 4px; }
+.terrain-group { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.panel-section .prop-row > .chip-btn { white-space: nowrap; }
+.terrain-dot { flex: 0 0 10px; height: 10px; border-radius: 5px; }
+.terrain-selected { display: flex; flex-direction: column; gap: 4px; }

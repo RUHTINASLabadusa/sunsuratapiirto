@@ -23,6 +23,7 @@ export const TOOL_ICONS: Record<ToolId, ReactNode> = {
   lahto: <Svg><path d="M12 4l9 16H3z" /></Svg>,
   lahtopaikka: <Svg><path d="M4 5h8M8 5v15" strokeDasharray="3 2" /><path d="M14 20l4-7 4 7z" /></Svg>,
   rasti: <Svg><circle cx="12" cy="12" r="8" /></Svg>,
+  kohde: <Svg><path d="M12 21c4-5 6-8 6-11a6 6 0 0 0-12 0c0 3 2 6 6 11z" /><circle cx="12" cy="10" r="2" /></Svg>,
   maali: <Svg><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /></Svg>,
   hajonta: (
     <Svg>
