@@ -5,6 +5,7 @@ import { emptyProject, type ProjectData } from '../model/project';
 import type { Point } from '../geo/affine';
 import { climbSignature } from '../geo/elevation';
 import type { RouteClimb } from '../model/routes';
+import type { TerrainGroup, TerrainType } from '../model/terrain';
 import type { OpenedProject } from '../project/file';
 import { DEFAULT_EXPORT, nearestLongSide, type CropRect, type ExportContent, type ExportOptions } from '../export/options';
 import { newPresentation, presentationLegs, presentationReducer, type Presentation, type PresentationAction } from './presentation';
@@ -17,6 +18,7 @@ export type Selection =
   | { kind: 'markup'; id: string }
   | { kind: 'gap'; controlId: string; index: number }
   | { kind: 'track'; id: string }
+  | { kind: 'terrain'; id: string }
   | null;
 
 const HISTORY_LIMIT = 200;
@@ -60,6 +62,12 @@ export interface AppState {
   diagramOpen: boolean;
   /** Järjestelytilan korkeus pikseleinä (raahattava reuna). */
   diagramHeight: number;
+  /** Maastokohteiden kerros: näkyvyys, piilotetut ryhmät ja Kohde-työkalun lisäämä tyyppi. */
+  terrainView: { show: boolean; hidden: TerrainGroup[]; type: TerrainType };
+  /** Maastokohteiden tunnistus on käynnissä. */
+  terrainBusy: boolean;
+  /** Pyyntö keskittää kartta pisteeseen (kuvapikseleinä); n kasvaa joka pyynnöllä. */
+  focus: { pos: Point; n: number } | null;
   /** Keskeneräinen reitinvalinta (R-työkalu). */
   routeDraft: Point[] | null;
   /** Keskeneräinen korostuskäyrä (Korostus-työkalu). */
@@ -104,6 +112,9 @@ export const initialState: AppState = {
   target: null,
   diagramOpen: false,
   diagramHeight: 230,
+  terrainView: { show: false, hidden: [], type: 'kivi' },
+  terrainBusy: false,
+  focus: null,
   routeDraft: null,
   curveDraft: null,
   routeLeg: null,
@@ -152,6 +163,11 @@ export type Action =
   | { type: 'setTarget'; target: AppState['target'] }
   | { type: 'toggleDiagram'; open?: boolean }
   | { type: 'setDiagramHeight'; height: number }
+  | { type: 'setTerrainView'; patch: Partial<AppState['terrainView']> }
+  | { type: 'setTerrainBusy'; busy: boolean }
+  /** Taustatyön tulos sen hetkiseen projektiin. Ohitetaan, jos kartta on vaihtunut työn aikana. */
+  | { type: 'applyToMap'; url: string; apply: (p: ProjectData) => ProjectData }
+  | { type: 'focus'; pos: Point }
   | { type: 'setRouteDraft'; points: Point[] | null }
   | { type: 'setCurveDraft'; points: Point[] | null }
   | { type: 'setRouteLeg'; leg: AppState['routeLeg'] }
@@ -298,6 +314,14 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, selection: action.selection };
     case 'setTarget':
       return { ...state, target: action.target };
+    case 'setTerrainView':
+      return { ...state, terrainView: { ...state.terrainView, ...action.patch } };
+    case 'setTerrainBusy':
+      return { ...state, terrainBusy: action.busy };
+    case 'applyToMap':
+      return state.map?.url === action.url ? reducer(state, { type: 'edit', project: action.apply(state.project) }) : state;
+    case 'focus':
+      return { ...state, focus: { pos: action.pos, n: (state.focus?.n ?? 0) + 1 } };
     case 'setRouteDraft':
       return { ...state, routeDraft: action.points };
     case 'setCurveDraft':
@@ -329,6 +353,7 @@ export function reducer(state: AppState, action: Action): AppState {
         presentPrefs: state.presentPrefs,
         exportOpts: state.exportOpts,
         diagramHeight: state.diagramHeight,
+        terrainView: state.terrainView,
         projectName: o.projectName,
         map: o.map,
         project: o.project,

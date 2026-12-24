@@ -6,6 +6,7 @@ export type ToolId =
   | 'lahtopaikka'
   | 'rasti'
   | 'maali'
+  | 'kohde'
   | 'hajonta'
   | 'reitti'
   | 'gpx'
@@ -48,7 +49,7 @@ export function toolsForMode(mode: Mode): ToolDef[] {
 }
 
 /** Työkalut, joilla ei ole omaa painiketta eikä pikanäppäintä (otetaan käyttöön paneelista). */
-const HIDDEN_TOOLS: Record<Mode, ToolId[]> = { rata: ['lahtopaikka'], reitit: [] };
+const HIDDEN_TOOLS: Record<Mode, ToolId[]> = { rata: ['lahtopaikka', 'kohde'], reitit: [] };
 
 export function isToolInMode(tool: ToolId, mode: Mode): boolean {
   return toolsForMode(mode).some((t) => t.id === tool) || HIDDEN_TOOLS[mode].includes(tool);

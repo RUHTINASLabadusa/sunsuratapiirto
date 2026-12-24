@@ -26,6 +26,8 @@ import { nearestTrackIndex, setTrackEnd } from '../model/tracks';
 import { buildMarkupFeatures } from './markupLayer';
 import { addMarkup, arrowPoints, moveMarkup, updateMarkup, type Markup } from '../model/markups';
 import { updateRoute } from '../model/routes';
+import { addTerrain, updateTerrain } from '../model/terrain';
+import { createTerrainLayer, updateTerrainLayer } from './terrainLayer';
 import { finishCurve, finishRoute } from '../state/routeDraft';
 import { addGap, angleOf, moveGapEnd } from '../model/gaps';
 import { pixelToOl } from '../geo/pixel';
@@ -64,6 +66,7 @@ export function MapView({ state, dispatch }: Props) {
   const map = state.map;
   const course = useRef(createCourseLayer());
   const overlay = useRef(createOverlayLayer());
+  const terrain = useRef(createTerrainLayer());
   /** Muiden näkyvien ratojen kohteet välimuistissa (ks. othersKey). */
   const othersCache = useRef<{ key: string; features: Feature[] } | null>(null);
   const stateRef = useRef<S>(state);
@@ -105,11 +108,11 @@ export function MapView({ state, dispatch }: Props) {
           const h = f.get('hit') as HitInfo | undefined;
           if (!h) return undefined;
           // Rastit, kulmapisteet ja tietolaatikot ennen viivoja; reitinvalinnan viiva ennen rastiväliä.
-          const rank = (x: HitInfo) => (x.role === 'leg' ? 0 : x.role === 'route' || x.role === 'track' ? 1 : 2);
+          const rank = (x: HitInfo) => (x.role === 'leg' || x.role === 'terrain' ? 0 : x.role === 'route' || x.role === 'track' ? 1 : 2);
           if (!found || rank(h) > rank(found)) found = h;
           return rank(h) === 2 ? true : undefined;
         },
-        { hitTolerance: 6, layerFilter: (l) => l === course.current.layer || l === overlay.current.layer },
+        { hitTolerance: 6, layerFilter: (l) => l === course.current.layer || l === overlay.current.layer || l === terrain.current.layer },
       );
       return found;
     };
@@ -160,6 +163,13 @@ export function MapView({ state, dispatch }: Props) {
           lastPos = toPx(e.coordinate);
           dispatch({ type: 'beginGesture' });
           dispatch({ type: 'select', selection: { kind: 'markup', id: h.markupId! } });
+          return true;
+        }
+        // Maastokohdetta siirretään vain valittuna, ettei kartan veto siirrä kohteita vahingossa.
+        if (h?.role === 'terrain') {
+          if (st.selection?.kind !== 'terrain' || st.selection.id !== h.terrainId) return false;
+          dragging = h;
+          dispatch({ type: 'beginGesture' });
           return true;
         }
         if (!h || !h.active) return false;
@@ -214,6 +224,10 @@ export function MapView({ state, dispatch }: Props) {
             const points = r.points.map((q, i) => (i === dragging!.vertexIndex ? pos : q));
             dispatch({ type: 'edit', project: updateRoute(st.project, r.id, { points }), selection: { kind: 'route', id: r.id, vertex: dragging.vertexIndex }, history: false });
           }
+          return;
+        }
+        if (dragging.role === 'terrain' && dragging.terrainId) {
+          dispatch({ type: 'edit', project: updateTerrain(st.project, dragging.terrainId, { pos }), selection: { kind: 'terrain', id: dragging.terrainId }, history: false });
           return;
         }
         if (dragging.role === 'number' && dragging.courseId && dragging.numberKey && dragging.controlId) {
@@ -424,7 +438,18 @@ export function MapView({ state, dispatch }: Props) {
       }
       if (st.mode !== 'rata') return;
       const pos = toPx(e.coordinate);
-      const h0 = hitAt(e.pixel);
+      const hit0 = hitAt(e.pixel);
+      if (st.tool === 'kohde' && hit0?.role !== 'terrain') {
+        const r = addTerrain(st.project, pos, st.terrainView.type);
+        dispatch({ type: 'edit', project: r.project, selection: { kind: 'terrain', id: r.id } });
+        return;
+      }
+      if (hit0?.role === 'terrain' && (st.tool === 'kohde' || st.tool === 'valitse')) {
+        dispatch({ type: 'select', selection: { kind: 'terrain', id: hit0.terrainId! } });
+        return;
+      }
+      // Muut työkalut eivät välitä maastokohteista: rasti piirretään kohteen päälle.
+      const h0 = hit0?.role === 'terrain' ? undefined : hit0;
       // Numeron klikkaus toimii kuin rastin klikkaus (numeroa siirretään vetämällä).
       const h: HitInfo | undefined = h0?.role === 'number' ? { ...h0, role: 'control' } : h0;
       const alt = (e.originalEvent as MouseEvent).altKey;
@@ -553,9 +578,9 @@ export function MapView({ state, dispatch }: Props) {
         return;
       }
       const h = st.mode === 'rata' || ['teksti', 'nuoli', 'korostus', 'valitse', 'gpx'].includes(st.tool) ? hitAt(e.pixel) : undefined;
-      if (h && h.active && ['control', 'bend', 'flag', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap', 'trackHandle'].includes(h.role)) el.style.cursor = 'move';
+      if (h && h.active && (['control', 'bend', 'flag', 'number', 'vertex', 'info', 'markup', 'mhandle', 'gap', 'trackHandle'].includes(h.role) || (h.role === 'terrain' && st.selection?.kind === 'terrain' && st.selection.id === h.terrainId))) el.style.cursor = 'move';
       else if (h) el.style.cursor = 'pointer';
-      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'lahtopaikka', 'rasti', 'maali'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
+      else el.style.cursor = (st.mode === 'rata' && ['lahto', 'lahtopaikka', 'rasti', 'maali', 'kohde'].includes(st.tool)) || (st.mode === 'reitit' && st.tool === 'reitti') || ['teksti', 'nuoli', 'korostus'].includes(st.tool) ? 'crosshair' : '';
     });
 
     return () => {
@@ -582,7 +607,7 @@ export function MapView({ state, dispatch }: Props) {
     });
     imageLayer.current = image;
     paperLayer.current = paper;
-    m.setLayers([paper, image, course.current.layer, overlay.current.layer]);
+    m.setLayers([paper, image, terrain.current.layer, course.current.layer, overlay.current.layer]);
     const view = new View({
       projection,
       center: [map.width / 2, map.height / 2],
@@ -645,6 +670,24 @@ export function MapView({ state, dispatch }: Props) {
   }, [ex, map]);
 
   const pr = state.presentation;
+
+  // Maastokohteet: vain muokkausnäkymässä, ei esityksessä eikä kuvaviennissä.
+  const tv = state.terrainView;
+  const terrainOn = tv.show && !ex && !pr && state.mode === 'rata';
+  const terrainSel = state.selection?.kind === 'terrain' ? state.selection.id : null;
+  const mapHeight = map?.height ?? 0;
+  useEffect(() => {
+    updateTerrainLayer(terrain.current, terrainOn ? (state.project.terrain ?? []) : [], { hidden: tv.hidden, selected: terrainSel, height: mapHeight, ppm });
+  }, [terrainOn, state.project.terrain, tv.hidden, terrainSel, mapHeight, ppm]);
+
+  // Kartan keskittäminen pyydettyyn pisteeseen (esim. rasti kohdelistasta).
+  const focus = state.focus;
+  useEffect(() => {
+    const view = olMap.current?.getView();
+    if (!view || !focus || !mapHeight) return;
+    view.animate({ center: pixelToOl(focus.pos, mapHeight), resolution: Math.min(view.getResolution() ?? 1, 0.35), duration: 250 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   // Piirtoanimaatio: rastiväli piirtyy, kun välille siirrytään, ja reitinvalinnat, kun ne tulevat näkyviin.
   // Ajat ovat performance.now()-aikoja; piirto laskee etenemisen jokaisessa ruudussa.

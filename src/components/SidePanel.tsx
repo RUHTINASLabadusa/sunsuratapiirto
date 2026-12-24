@@ -36,6 +36,8 @@ import { RoutePanel } from './RoutePanel';
 import { TrackPanel } from './TrackPanel';
 import { MarkupPanel } from './MarkupPanel';
 import { RecognizeSection } from './RecognizeSection';
+import { TerrainSection } from './TerrainSection';
+import { FeatureRow } from './ControlFeatures';
 import { EyeClosed, EyeOpen } from './icons';
 import { clearGaps, removeGap } from '../model/gaps';
 
@@ -44,6 +46,7 @@ const TOOL_HINTS: Record<string, string> = {
   lahto: 'Klikkaa kartalle lähtökolmion paikka. Kolmio osoittaa ensimmäiseen rastiin.',
   lahtopaikka: 'Klikkaa kartalle lähtöpaikka, josta alkuviitoitus kulkee lähtökolmioon. Himmeät lähtöpaikat ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
   rasti: 'Klikkaa kartalle seuraavan rastin paikka. Jos rasti on valittuna, uusi tulee sen jälkeen. Himmeät rastit ovat muilta radoilta, ja niitä voi käyttää uudelleen.',
+  kohde: 'Klikkaa kartalle maastokohteen paikka. Kohteen klikkaus valitsee sen.',
   maali: 'Klikkaa kartalle maalin paikka.',
   hajonta: 'Klikkaa radan rastia, josta hajonta alkaa. Haarat A ja B syntyvät, ja piirto jatkuu Rasti-työkalulla haaraan A. Jos rastista lähtee jo hajonta, klikkaus lisää uuden haaran.',
   reitti: 'Klikkaa reitin pisteet kartalle. Rastin kohdalla piste napsahtaa rastin keskelle. Enter tai kaksoisklikkaus päättää reitin.',
@@ -62,7 +65,7 @@ interface Props {
 }
 
 export function SidePanel({ state, dispatch }: Props) {
-  const tool = state.tool === 'lahtopaikka' ? { label: 'Lähtöpaikka' } : toolsForMode(state.mode).find((t) => t.id === state.tool);
+  const tool = state.tool === 'lahtopaikka' ? { label: 'Lähtöpaikka' } : state.tool === 'kohde' ? { label: 'Kohde' } : toolsForMode(state.mode).find((t) => t.id === state.tool);
   const p = state.project;
   const map = state.map;
   const mpp = map?.georef ? metersPerPixel(map.georef, map.width, map.height) : null;
@@ -201,7 +204,7 @@ export function SidePanel({ state, dispatch }: Props) {
       )}
 
       {map && <MarkupPanel state={state} dispatch={dispatch} />}
-      {state.mode === 'rata' && map && state.selection?.kind !== 'markup' && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
+      {state.mode === 'rata' && map && state.selection?.kind !== 'markup' && state.selection?.kind !== 'terrain' && <SelectionPanel state={state} dispatch={dispatch} km={km} mpp={mpp} />}
       {state.mode === 'rata' && map && <ForkPanel state={state} dispatch={dispatch} mpp={mpp} />}
 
       {state.mode === 'rata' && map && (
@@ -213,6 +216,8 @@ export function SidePanel({ state, dispatch }: Props) {
           <p className="empty-text">{TOOL_HINTS[state.tool]}</p>
         </section>
       )}
+
+      {state.mode === 'rata' && map && <TerrainSection state={state} dispatch={dispatch} />}
 
       {map && (
         <section className="panel-section">
@@ -420,6 +425,7 @@ function SelectionPanel({ state, dispatch, km, mpp }: Props & { km: (px: number)
           <h2>Valittu</h2>
           <span className="strong">{title}</span>
         </div>
+        {c.kind === 'control' && <FeatureRow project={p} control={c} label="Kohde" onEdit={(project) => edit(project)} />}
         <label className="prop-row">
           <span className="prop-label">Rastikoodi</span>
           <input
